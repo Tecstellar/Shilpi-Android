@@ -4,6 +4,9 @@ import { StyleSheet, View } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as ExpoSplashScreen from 'expo-splash-screen';
+
+// Keep native splash screen visible until our React application is mounted
+ExpoSplashScreen.preventAutoHideAsync().catch(() => {});
 import { SplashScreen } from './src/screens/SplashScreen';
 import { OnboardingBuildScreen } from './src/screens/OnboardingBuildScreen';
 import { RoleSelectionScreen } from './src/screens/RoleSelectionScreen';
@@ -13,7 +16,9 @@ import { SetupScreen } from './src/screens/SetupScreen';
 import { MainAppContainer } from './src/screens/MainAppContainer';
 import { QrScannerScreen } from './src/screens/QrScannerScreen';
 import { ThemeProvider } from './src/theme/ThemeContext';
+import { ToastProvider } from './src/context/ToastContext';
 import { ErrorBoundary } from './src/components/ErrorBoundary';
+import { apiClient } from './src/services/apiClient';
 
 const NearestBeauticiansScreen = React.lazy(() =>
   import('./src/screens/NearestBeauticiansScreen').then((m) => ({
@@ -36,20 +41,42 @@ export default function App() {
   const [screen, setScreen] = useState<ScreenState>('splash');
   const [previousScreen, setPreviousScreen] = useState<ScreenState>('role_selection');
   const [authPhone, setAuthPhone] = useState('+919876543210');
+  const [isReturningUser, setIsReturningUser] = useState(false);
+  const initialDestinationRef = React.useRef<ScreenState>('onboarding');
 
   useEffect(() => {
     // Hide the native splash screen as soon as React Native mounts
     ExpoSplashScreen.hideAsync().catch(() => {});
 
-    const checkAuthToken = async () => {
+    const checkAuthSession = async () => {
       try {
-        const token = await AsyncStorage.getItem('@shilpi_token');
-        // If token exists, user can directly jump to dashboard if desired
+        const [token, onboarded] = await Promise.all([
+          AsyncStorage.getItem('@shilpi_token'),
+          AsyncStorage.getItem('@shilpi_onboarded'),
+        ]);
+
+        if (token) {
+          // If valid session token exists, go directly to the dashboard and prefetch data during splash
+          setIsReturningUser(true);
+          initialDestinationRef.current = 'dashboard';
+          void Promise.all([
+            apiClient.get('/clients').catch(() => null),
+            apiClient.get('/bookings').catch(() => null),
+            apiClient.get('/dashboard/overview').catch(() => null),
+          ]);
+        } else if (onboarded === 'true') {
+          setIsReturningUser(true);
+          // If onboarding was already completed previously, skip to role selection
+          initialDestinationRef.current = 'role_selection';
+        } else {
+          initialDestinationRef.current = 'onboarding';
+        }
       } catch (err) {
-        console.warn('Error reading token on launch:', err);
+        console.warn('Error reading auth session on launch:', err);
+        initialDestinationRef.current = 'onboarding';
       }
     };
-    checkAuthToken();
+    checkAuthSession();
   }, []);
 
   const renderContent = () => {
@@ -58,7 +85,10 @@ export default function App() {
       return (
         <View style={styles.splashContainer}>
           <StatusBar hidden />
-          <SplashScreen onFinish={() => setScreen('onboarding')} />
+          <SplashScreen
+            isReturningUser={isReturningUser}
+            onFinish={() => setScreen(initialDestinationRef.current)}
+          />
         </View>
       );
     }
@@ -69,8 +99,14 @@ export default function App() {
         <View style={styles.fullBleedContainer}>
           <StatusBar style="dark" />
           <OnboardingBuildScreen
-            onComplete={() => setScreen('role_selection')}
-            onSkip={() => setScreen('role_selection')}
+            onComplete={async () => {
+              await AsyncStorage.setItem('@shilpi_onboarded', 'true').catch(() => {});
+              setScreen('role_selection');
+            }}
+            onSkip={async () => {
+              await AsyncStorage.setItem('@shilpi_onboarded', 'true').catch(() => {});
+              setScreen('role_selection');
+            }}
           />
         </View>
       );
@@ -154,6 +190,7 @@ export default function App() {
               } catch (e) {
                 console.warn('Logout storage clear error:', e);
               }
+              initialDestinationRef.current = 'login_phone';
               setScreen('login_phone');
             }}
           />
@@ -185,7 +222,9 @@ export default function App() {
     <ErrorBoundary>
       <SafeAreaProvider>
         <ThemeProvider>
-          {renderContent()}
+          <ToastProvider>
+            {renderContent()}
+          </ToastProvider>
         </ThemeProvider>
       </SafeAreaProvider>
     </ErrorBoundary>
@@ -195,7 +234,7 @@ export default function App() {
 const styles = StyleSheet.create({
   splashContainer: {
     flex: 1,
-    backgroundColor: '#08080c',
+    backgroundColor: '#000000',
   },
   fullBleedDarkContainer: {
     flex: 1,

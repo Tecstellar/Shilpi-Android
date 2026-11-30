@@ -24,6 +24,7 @@ import { ThemeColors } from '../theme/colors';
 import { useTheme } from '../theme/ThemeContext';
 import { apiClient } from '../services/apiClient';
 import { PhotoPickerModal } from '../components/PhotoPickerModal';
+import { ShilpiEditVectorIcon } from '../components/ShilpiEditVectorIcon';
 
 export interface SettingsUsageCounts {
   orders: number;
@@ -600,6 +601,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                 '@shilpi_theme',
                 '@shilpi_theme_mode',
                 '@shilpi_templates',
+                '@shilpi_onboarded',
               ]);
 
               setIsDeleting(false);
@@ -1073,7 +1075,10 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
               <TouchableWithoutFeedback>
                 <View style={styles.editModalCard}>
                   <View style={styles.editModalHeader}>
-                    <Text style={styles.editModalTitle}>Edit Artist Profile</Text>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                      <ShilpiEditVectorIcon color="#e8276b" size={17} />
+                      <Text style={styles.editModalTitle}>Edit Artist Profile</Text>
+                    </View>
                     <TouchableOpacity
                       onPress={() => setEditArtistModalOpen(false)}
                       hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
@@ -1194,7 +1199,10 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
               <TouchableWithoutFeedback>
                 <View style={styles.editModalCard}>
                   <View style={styles.editModalHeader}>
-                    <Text style={styles.editModalTitle}>Edit Business Profile</Text>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                      <ShilpiEditVectorIcon color="#e8276b" size={17} />
+                      <Text style={styles.editModalTitle}>Edit Business Profile</Text>
+                    </View>
                     <TouchableOpacity
                       onPress={() => setEditBusinessModalOpen(false)}
                       hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}

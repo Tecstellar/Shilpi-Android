@@ -22,7 +22,8 @@
         "android.permission.WRITE_CONTACTS",
         "android.permission.ACCESS_FINE_LOCATION",
         "android.permission.ACCESS_COARSE_LOCATION"
-      ]
+      ],
+      "versionCode": 4
     },
     "plugins": [
       "./plugins/withCleartextTraffic.js",
@@ -45,6 +46,7 @@
         "expo-splash-screen",
         {
           "image": "./assets/splash.png",
+          "imageWidth": 200,
           "resizeMode": "contain",
           "backgroundColor": "#0f172a"
         }

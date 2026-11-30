@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
-import { View, StyleSheet, TouchableOpacity, Text, Platform, Alert, BackHandler } from 'react-native';
+import { View, StyleSheet, TouchableOpacity, Text, Platform, Alert, BackHandler, AppState, AppStateStatus } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { apiClient } from '../services/apiClient';
 import { ThemeColors } from '../theme/colors';
@@ -40,7 +40,7 @@ import { ClientsScreen } from './ClientsScreen';
 import { ClientDetailScreen } from './ClientDetailScreen';
 import { OrdersScreen } from './OrdersScreen';
 import { OrderDetailScreen } from './OrderDetailScreen';
-import { NewBookingScreen } from './NewBookingScreen';
+import { NewBookingScreen, BookingDraft } from './NewBookingScreen';
 import { NewClientScreen } from './NewClientScreen';
 import { PaymentsScreen } from './PaymentsScreen';
 import { PackagesScreen } from './PackagesScreen';
@@ -51,10 +51,59 @@ import { ExpensesScreen } from './ExpensesScreen';
 import { ReportsScreen } from './ReportsScreen';
 import { SubscriptionScreen } from './SubscriptionScreen';
 import { SettingsScreen } from './SettingsScreen';
+import { useToast } from '../context/ToastContext';
 
 interface MainAppContainerProps {
   onOpenQrScanner: () => void;
   onLogout: () => void;
+}
+
+function formatBookingDisplayTime(startTime: any): { time: string; meridiem: 'AM' | 'PM' } {
+  if (!startTime) return { time: '10:00', meridiem: 'AM' };
+
+  if (typeof startTime === 'string') {
+    // 1. Literal ISO time component e.g. "2026-11-24T19:00:00.000Z"
+    const isoMatch = startTime.match(/T(\d{1,2}):(\d{2})/i);
+    if (isoMatch) {
+      let hrs = parseInt(isoMatch[1], 10);
+      const mins = isoMatch[2];
+      const meridiem: 'AM' | 'PM' = hrs >= 12 ? 'PM' : 'AM';
+      hrs = hrs % 12 || 12;
+      return {
+        time: `${hrs}:${mins}`,
+        meridiem,
+      };
+    }
+
+    // 2. Simple time format e.g. "19:00" or "7:00 PM"
+    const simpleMatch = startTime.match(/^(\d{1,2}):(\d{2})/);
+    if (simpleMatch) {
+      let hrs = parseInt(simpleMatch[1], 10);
+      const mins = simpleMatch[2];
+      const isPm = startTime.toUpperCase().includes('PM') || hrs >= 12;
+      hrs = hrs % 12 || 12;
+      return {
+        time: `${hrs}:${mins}`,
+        meridiem: isPm ? 'PM' : 'AM',
+      };
+    }
+  }
+
+  try {
+    const d = new Date(startTime);
+    if (!isNaN(d.getTime())) {
+      let hrs = d.getUTCHours();
+      const mins = String(d.getUTCMinutes()).padStart(2, '0');
+      const meridiem: 'AM' | 'PM' = hrs >= 12 ? 'PM' : 'AM';
+      hrs = hrs % 12 || 12;
+      return {
+        time: `${hrs}:${mins}`,
+        meridiem,
+      };
+    }
+  } catch (e) {}
+
+  return { time: '10:00', meridiem: 'AM' };
 }
 
 export const MainAppContainer: React.FC<MainAppContainerProps> = ({
@@ -72,12 +121,16 @@ export const MainAppContainer: React.FC<MainAppContainerProps> = ({
   const [bookingInitialMonth, setBookingInitialMonth] = useState<string | undefined>();
   const [bookingInitialYear, setBookingInitialYear] = useState<number | undefined>();
   const [bookingClientName, setBookingClientName] = useState<string | undefined>();
+  const [bookingDraft, setBookingDraft] = useState<BookingDraft | null>(null);
+  const { showToast } = useToast();
 
   // Drawer & Sheet States
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
   const [activeSheet, setActiveSheet] = useState<ActionSheetData | null>(null);
   const [isExitModalVisible, setIsExitModalVisible] = useState(false);
   const screenHistoryRef = useRef<string[]>([]);
+  const syncIntervalRef = useRef<any>(null);
+  const appStateSubscriptionRef = useRef<any>(null);
 
   // App Data State — Strictly scoped to authenticated studio (beauticianId)
   const [beauticianId, setBeauticianId] = useState<string | null>(null);
@@ -341,184 +394,238 @@ export const MainAppContainer: React.FC<MainAppContainerProps> = ({
           }
         };
 
-        // Fetch shop-scoped clients, bookings, expenses, reminders & dashboard metrics directly from AWS RDS PostgreSQL
-        try {
-          const [clientsRes, bookingsRes, overviewRes, expensesRes, remindersRes] = await Promise.all([
-            apiClient.get('/clients'),
-            apiClient.get('/bookings').catch(() => null),
-            apiClient.get('/dashboard/overview').catch(() => null),
-            apiClient.get('/expenses').catch(() => null),
-            apiClient.get('/reminders').catch(() => null),
-          ]);
-
-          if (remindersRes?.data?.success && Array.isArray(remindersRes.data.data)) {
-            const dbReminders: ReminderRecord[] = remindersRes.data.data.map((r: any) => ({
-              id: r.id,
-              text: r.text,
-              kind: r.kind || 'General',
-              remindAt: r.remindAt,
-              isCompleted: !!r.isCompleted,
-              bookingId: r.bookingId || null,
-            }));
-            setReminders(dbReminders);
-            if (resolvedShopId) {
-              await AsyncStorage.setItem(
-                `@shilpi_reminders_${resolvedShopId}`,
-                JSON.stringify(dbReminders)
-              );
-            }
-          }
-
-          if (overviewRes?.data?.success && overviewRes.data?.data?.metrics) {
-            const rawExpPaise = Number(overviewRes.data.data.metrics.totalExpensesPaise || 0);
-            setMonthExpenses(Math.round(rawExpPaise / 100));
-          }
-
-          if (expensesRes?.data?.success && Array.isArray(expensesRes.data.data)) {
-            const shortM = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-            const dbExpenses: ExpenseRecord[] = expensesRes.data.data.map((e: any) => {
-              const dtStr = String(e.expenseDate || '').slice(0, 10);
-              const dtObj = new Date(`${dtStr}T00:00:00Z`);
-              const dNum = isNaN(dtObj.getUTCDate()) ? '' : String(dtObj.getUTCDate()).padStart(2, '0');
-              const mStr = isNaN(dtObj.getUTCMonth()) ? '' : shortM[dtObj.getUTCMonth()] || '';
-              return {
-                id: e.id,
-                title: e.title,
-                category: e.category,
-                categoryLabel: e.categoryLabel || e.category,
-                amount: Math.round(Number(e.amountPaise || 0) / 100),
-                expenseDate: dtStr,
-                dateLabel: dNum && mStr ? `${dNum} ${mStr}` : dtStr,
-                notes: e.notes || '',
-              };
-            });
-            setExpenses(dbExpenses);
-            const t = new Date();
-            const curPrefix = `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}`;
-            setMonthExpenses(
-              dbExpenses
-                .filter((e) => e.expenseDate.startsWith(curPrefix))
-                .reduce((sum, e) => sum + e.amount, 0)
-            );
-            if (resolvedShopId) {
-              await AsyncStorage.setItem(
-                `@shilpi_expenses_${resolvedShopId}`,
-                JSON.stringify(dbExpenses)
-              );
-            }
-          }
-
-          if (clientsRes.data?.success && Array.isArray(clientsRes.data.data)) {
-            const dbClients: Client[] = clientsRes.data.data.map((c: any) => ({
-              id: c.id,
-              name: c.name,
-              phone: c.phone,
-              bookings: c._count?.bookings || 0,
-              sales: 0,
-              profit: 0,
-              history: [],
-              notes: c.notes || '',
-              photoUri: c.profilePhotoUrl || undefined,
-              isVip: Boolean(c.isVip),
-              isActive: c.isActive !== false,
-            }));
-
-            setClients(dbClients);
-            if (resolvedShopId) {
-              await AsyncStorage.setItem(
-                `@shilpi_clients_${resolvedShopId}`,
-                JSON.stringify(dbClients)
-              );
-            }
-          }
-
-          if (bookingsRes?.data?.success && Array.isArray(bookingsRes.data.data)) {
-            const monthShortNames = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-            const dayShortNames = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-            const dbBookings: Booking[] = bookingsRes.data.data.map((b: any) => {
-              const dt = new Date(b.bookingDate);
-              const dNum = dt.getUTCDate();
-              const mShort = monthShortNames[dt.getUTCMonth()] || 'Sep';
-              const yr = dt.getUTCFullYear();
-              const dow = dayShortNames[new Date(yr, dt.getUTCMonth(), dNum).getDay()];
-
-              let timeStr = '10:00';
-              let meridiemStr = 'AM';
-              if (b.startTime) {
-                const st = new Date(b.startTime);
-                let hrs = st.getHours();
-                const mins = String(st.getMinutes()).padStart(2, '0');
-                meridiemStr = hrs >= 12 ? 'PM' : 'AM';
-                hrs = hrs % 12 || 12;
-                timeStr = `${hrs}:${mins}`;
-              }
-
-              const rawItems = Array.isArray(b.items) ? b.items : [];
-              const travelRow = rawItems.find((i: any) => i.customTitle === 'Travel Charges');
-              const travelAmt = travelRow
-                ? Math.round(Number(travelRow.totalPricePaise || 0) / 100)
-                : 0;
-              const pkgItems = rawItems
-                .filter((i: any) => i.customTitle !== 'Travel Charges')
-                .map((i: any) => ({
-                  name: i.customTitle,
-                  price: Math.round(Number(i.unitPricePaise || 0) / 100),
-                }));
-
-              const statusMapped: 'Upcoming' | 'Completed' | 'Closed' =
-                b.status === 'completed'
-                  ? 'Closed'
-                  : b.status === 'in_progress'
-                  ? 'Completed'
-                  : 'Upcoming';
-
-              return {
-                id: b.id,
-                ref: `Booking #${String(b.id).slice(0, 4).toUpperCase()}`,
-                client: b.client?.name || 'Client',
-                clientId: b.clientId,
-                bookingDate: typeof b.bookingDate === 'string' ? b.bookingDate.split('T')[0] : `${yr}-${String(dt.getUTCMonth() + 1).padStart(2, '0')}-${String(dNum).padStart(2, '0')}`,
-                day: dNum,
-                month: mShort,
-                year: yr,
-                dateLong: `${dow} ${dNum} ${mShort} ${yr}`,
-                time: timeStr,
-                meridiem: meridiemStr,
-                items: pkgItems.length > 0 ? pkgItems : [{ name: 'Bridal Look', price: 0 }],
-                travel: travelAmt,
-                advance: Math.round(Number(b.advancePaidPaise || 0) / 100),
-                status: statusMapped,
-                venue: b.eventLocation || 'Studio',
-                address: b.eventLocation || '',
-                notes: b.notes || '',
-              };
-            });
-
-            setBookings(dbBookings);
-            if (resolvedShopId) {
-              await AsyncStorage.setItem(
-                `@shilpi_bookings_${resolvedShopId}`,
-                JSON.stringify(dbBookings)
-              );
-            }
-            await syncMonthEndNotifications(resolvedShopId, dbBookings, loadedNotifs);
-          } else {
-            await syncMonthEndNotifications(resolvedShopId, loadedBookingsSnapshot, loadedNotifs);
-          }
-        } catch (apiErr: any) {
-          if (apiErr?.status === 401) {
-            Alert.alert('Session Expired', 'Please sign in again to continue.', [
-              { text: 'Sign In', onPress: () => onLogout() },
+        // Function to perform live background sync with AWS cloud
+        const syncLiveBackendData = async (silent: boolean = false) => {
+          try {
+            const activeShopId = resolvedShopId || beauticianId;
+            const [packagesRes, clientsRes, bookingsRes, overviewRes, expensesRes, remindersRes] = await Promise.all([
+              apiClient.get('/packages').catch(() => null),
+              apiClient.get('/clients').catch(() => null),
+              apiClient.get('/bookings').catch(() => null),
+              apiClient.get('/dashboard/overview').catch(() => null),
+              apiClient.get('/expenses').catch(() => null),
+              apiClient.get('/reminders').catch(() => null),
             ]);
-          } else {
-            console.log('Backend clients fetch warning:', apiErr);
+
+            // Sync Packages
+            if (packagesRes?.data?.success && Array.isArray(packagesRes.data.data) && packagesRes.data.data.length > 0) {
+              const groupedMap = new Map<string, { name: string; price: number }[]>();
+              packagesRes.data.data.forEach((p: any) => {
+                const rawCat = String(p.serviceType || 'Bridal');
+                const catName = rawCat.charAt(0).toUpperCase() + rawCat.slice(1);
+                const list = groupedMap.get(catName) || [];
+                const price = p.priceRupees !== undefined ? Number(p.priceRupees) : Math.round(Number(p.pricePaise || 0) / 100);
+                list.push({ name: p.name, price });
+                groupedMap.set(catName, list);
+              });
+              const hydratedGroups: PackageGroup[] = Array.from(groupedMap.entries()).map(([name, items]) => ({ name, items }));
+              if (hydratedGroups.length > 0) {
+                setPackageGroups(hydratedGroups);
+                await AsyncStorage.setItem('@shilpi_packages', JSON.stringify(hydratedGroups));
+              }
+            }
+
+            // Sync Reminders
+            if (remindersRes?.data?.success && Array.isArray(remindersRes.data.data)) {
+              const dbReminders: ReminderRecord[] = remindersRes.data.data.map((r: any) => ({
+                id: r.id,
+                text: r.text,
+                kind: r.kind || 'General',
+                remindAt: r.remindAt,
+                isCompleted: !!r.isCompleted,
+                bookingId: r.bookingId || null,
+              }));
+              setReminders(dbReminders);
+              if (activeShopId) {
+                await AsyncStorage.setItem(
+                  `@shilpi_reminders_${activeShopId}`,
+                  JSON.stringify(dbReminders)
+                );
+              }
+            }
+
+            // Sync Overview Metrics
+            if (overviewRes?.data?.success && overviewRes.data?.data?.metrics) {
+              const rawExpPaise = Number(overviewRes.data.data.metrics.totalExpensesPaise || 0);
+              setMonthExpenses(Math.round(rawExpPaise / 100));
+            }
+
+            // Sync Expenses
+            if (expensesRes?.data?.success && Array.isArray(expensesRes.data.data)) {
+              const shortM = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+              const dbExpenses: ExpenseRecord[] = expensesRes.data.data.map((e: any) => {
+                const dtStr = String(e.expenseDate || '').slice(0, 10);
+                const dtObj = new Date(`${dtStr}T00:00:00Z`);
+                const dNum = isNaN(dtObj.getUTCDate()) ? '' : String(dtObj.getUTCDate()).padStart(2, '0');
+                const mStr = isNaN(dtObj.getUTCMonth()) ? '' : shortM[dtObj.getUTCMonth()] || '';
+                return {
+                  id: e.id,
+                  title: e.title,
+                  category: e.category,
+                  categoryLabel: e.categoryLabel || e.category,
+                  amount: Math.round(Number(e.amountPaise || 0) / 100),
+                  expenseDate: dtStr,
+                  dateLabel: dNum && mStr ? `${dNum} ${mStr}` : dtStr,
+                  notes: e.notes || '',
+                };
+              });
+              setExpenses(dbExpenses);
+              const t = new Date();
+              const curPrefix = `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}`;
+              setMonthExpenses(
+                dbExpenses
+                  .filter((e) => e.expenseDate.startsWith(curPrefix))
+                  .reduce((sum, e) => sum + e.amount, 0)
+              );
+              if (activeShopId) {
+                await AsyncStorage.setItem(
+                  `@shilpi_expenses_${activeShopId}`,
+                  JSON.stringify(dbExpenses)
+                );
+              }
+            }
+
+            // Sync Clients
+            if (clientsRes?.data?.success && Array.isArray(clientsRes.data.data)) {
+              const dbClients: Client[] = clientsRes.data.data.map((c: any) => ({
+                id: c.id,
+                name: c.name,
+                phone: c.phone,
+                bookings: c._count?.bookings || 0,
+                sales: 0,
+                profit: 0,
+                history: [],
+                notes: c.notes || '',
+                photoUri: c.profilePhotoUrl || undefined,
+                isVip: Boolean(c.isVip),
+                isActive: c.isActive !== false,
+              }));
+
+              setClients(dbClients);
+              if (activeShopId) {
+                await AsyncStorage.setItem(
+                  `@shilpi_clients_${activeShopId}`,
+                  JSON.stringify(dbClients)
+                );
+              }
+            }
+
+            // Sync Bookings
+            if (bookingsRes?.data?.success && Array.isArray(bookingsRes.data.data)) {
+              const monthShortNames = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+              const dayShortNames = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+              const dbBookings: Booking[] = bookingsRes.data.data.map((b: any) => {
+                const rawDateStr = typeof b.bookingDate === 'string' ? b.bookingDate.split('T')[0] : '';
+                let yr = 2026, mIdx = 10, dNum = 25;
+                if (rawDateStr) {
+                  const parts = rawDateStr.split('-');
+                  yr = parseInt(parts[0], 10) || 2026;
+                  mIdx = (parseInt(parts[1], 10) || 11) - 1;
+                  dNum = parseInt(parts[2], 10) || 1;
+                } else {
+                  const dt = new Date(b.bookingDate);
+                  dNum = dt.getUTCDate();
+                  mIdx = dt.getUTCMonth();
+                  yr = dt.getUTCFullYear();
+                }
+                const mShort = monthShortNames[mIdx] || 'Nov';
+                const dow = dayShortNames[new Date(yr, mIdx, dNum).getDay()];
+                const iso = `${yr}-${String(mIdx + 1).padStart(2, '0')}-${String(dNum).padStart(2, '0')}`;
+
+                const { time: timeStr, meridiem: meridiemStr } = formatBookingDisplayTime(b.startTime);
+
+                const rawItems = Array.isArray(b.items) ? b.items : [];
+                const travelRow = rawItems.find((i: any) => i.customTitle === 'Travel Charges');
+                const travelAmt = travelRow
+                  ? Math.round(Number(travelRow.totalPricePaise || 0) / 100)
+                  : 0;
+                const pkgItems = rawItems
+                  .filter((i: any) => i.customTitle !== 'Travel Charges')
+                  .map((i: any) => ({
+                    name: i.customTitle,
+                    price: Math.round(Number(i.unitPricePaise || 0) / 100),
+                  }));
+
+                const statusMapped: 'Upcoming' | 'Completed' | 'Closed' =
+                  b.status === 'completed'
+                    ? 'Closed'
+                    : b.status === 'in_progress'
+                    ? 'Completed'
+                    : 'Upcoming';
+
+                return {
+                  id: b.id,
+                  ref: `Booking #${String(b.id).slice(0, 4).toUpperCase()}`,
+                  client: b.client?.name || 'Client',
+                  clientId: b.clientId,
+                  bookingDate: iso,
+                  day: dNum,
+                  month: mShort,
+                  year: yr,
+                  dateLong: `${dow} ${dNum} ${mShort} ${yr}`,
+                  time: timeStr,
+                  meridiem: meridiemStr,
+                  items: pkgItems.length > 0 ? pkgItems : [{ name: 'Bridal Look', price: 0 }],
+                  travel: travelAmt,
+                  advance: Math.round(Number(b.advancePaidPaise || 0) / 100),
+                  status: statusMapped,
+                  venue: b.eventLocation || 'Studio',
+                  address: b.eventLocation || '',
+                  notes: b.notes || '',
+                };
+              });
+
+              setBookings(dbBookings);
+              if (activeShopId) {
+                await AsyncStorage.setItem(
+                  `@shilpi_bookings_${activeShopId}`,
+                  JSON.stringify(dbBookings)
+                );
+              }
+              await syncMonthEndNotifications(activeShopId, dbBookings, loadedNotifs);
+            } else {
+              await syncMonthEndNotifications(activeShopId, loadedBookingsSnapshot, loadedNotifs);
+            }
+          } catch (apiErr: any) {
+            if (apiErr?.status === 401) {
+              Alert.alert('Session Expired', 'Please sign in again to continue.', [
+                { text: 'Sign In', onPress: () => onLogout() },
+              ]);
+            } else if (!silent) {
+              console.log('Backend sync notice:', apiErr);
+            }
           }
-        }
+        };
+
+        // First initial live sync
+        await syncLiveBackendData(true);
+
+        // Continuous bidirectional polling every 3.5s so changes made on the web reflect immediately
+        syncIntervalRef.current = setInterval(() => {
+          syncLiveBackendData(true);
+        }, 3500);
+
+        // Sync immediately when returning to the app
+        appStateSubscriptionRef.current = AppState.addEventListener('change', (nextState: AppStateStatus) => {
+          if (nextState === 'active') {
+            syncLiveBackendData(true);
+          }
+        });
       } catch (e) {
         console.warn('Failed to load storage data:', e);
       }
     };
+
     loadData();
+
+    return () => {
+      if (syncIntervalRef.current) {
+        clearInterval(syncIntervalRef.current);
+      }
+      if (appStateSubscriptionRef.current) {
+        appStateSubscriptionRef.current.remove();
+      }
+    };
   }, []);
 
   const enrichedClients: Client[] = clients.map((c) => {
@@ -678,7 +785,7 @@ export const MainAppContainer: React.FC<MainAppContainerProps> = ({
 
     if (/^[0-9a-f]{8}-[0-9a-f]{4}-/i.test(orderId)) {
       const apiStatus =
-        status === 'Closed' ? 'completed' : status === 'Completed' ? 'in_progress' : 'confirmed';
+        status === 'Closed' || status === 'Completed' ? 'completed' : 'confirmed';
       apiClient.patch(`/bookings/${orderId}/status`, { status: apiStatus }).catch(() => {});
     }
   };
@@ -720,6 +827,9 @@ export const MainAppContainer: React.FC<MainAppContainerProps> = ({
     if (beauticianId) {
       AsyncStorage.setItem(`@shilpi_bookings_${beauticianId}`, JSON.stringify(updated)).catch(() => {});
     }
+
+    setBookingDraft(null);
+    showToast('Booking saved successfully!', 'success');
 
     navigateTo('orders');
     setActiveTab('orders');
@@ -815,20 +925,17 @@ export const MainAppContainer: React.FC<MainAppContainerProps> = ({
     const phoneKey = normalizePhoneKey(rawPhone);
 
     if (!cleanName) {
-      Alert.alert('Name Required', 'Please enter the client name.');
+      showToast('Please enter the client name.', 'warning', 3000, 'Name Required');
       return;
     }
     if (!phoneKey || phoneKey.length < 10) {
-      Alert.alert('Mobile Number Required', 'A valid 10-digit mobile number is required.');
+      showToast('A valid 10-digit mobile number is required.', 'warning', 3000, 'Mobile Number Required');
       return;
     }
 
     const existingDup = clients.find((c) => normalizePhoneKey(c.phone) === phoneKey);
     if (existingDup) {
-      Alert.alert(
-        'Client Already Registered',
-        `This client was already registered in the name of "${existingDup.name}".`
-      );
+      showToast(`This client is already registered as "${existingDup.name}".`, 'warning', 3500, 'Already Registered');
       return;
     }
 
@@ -884,13 +991,42 @@ export const MainAppContainer: React.FC<MainAppContainerProps> = ({
       return updated;
     });
 
-    if (thenCreateBooking) {
+    showToast(`Client "${cleanName}" added successfully`, 'success');
+
+    if (bookingDraft || thenCreateBooking) {
+      setBookingDraft((prev: any) => ({ ...prev, selectedClient: newClient.name }));
       setBookingClientName(newClient.name);
       navigateTo('newbooking');
     } else {
       navigateTo('clients');
       setActiveTab('clients');
     }
+  };
+
+  const handleQuickAddClient = async (newClientData: { name: string; phone: string }) => {
+    const cleanName = newClientData.name.trim();
+    const rawPhone = newClientData.phone.trim();
+    const tempId = `c_${Date.now()}`;
+    const newClient: Client = {
+      id: tempId,
+      name: cleanName,
+      phone: rawPhone,
+      bookings: 0,
+      sales: 0,
+      profit: 0,
+      history: [],
+      isActive: true,
+    };
+    const activeShopId = beauticianId || (await AsyncStorage.getItem('@shilpi_beautician_id'));
+    setClients((prev) => {
+      const updated = [newClient, ...prev];
+      if (activeShopId) {
+        AsyncStorage.setItem(`@shilpi_clients_${activeShopId}`, JSON.stringify(updated)).catch(() => {});
+      }
+      return updated;
+    });
+    // Async background sync with API
+    apiClient.post('/clients', { name: cleanName, phone: rawPhone || undefined }).catch(() => {});
   };
 
   const handleImportContacts = async (contacts: { name: string; phone: string }[]) => {
@@ -1004,6 +1140,79 @@ export const MainAppContainer: React.FC<MainAppContainerProps> = ({
       if (g.name !== groupName) return g;
       return { ...g, items: g.items.filter((item) => item.name !== itemName) };
     });
+    setPackageGroups(updated);
+    AsyncStorage.setItem('@shilpi_packages', JSON.stringify(updated)).catch(() => {});
+  };
+
+  const handleAddCategory = (categoryName: string) => {
+    const trimmed = categoryName.trim();
+    if (!trimmed) return;
+    if (packageGroups.some((g) => g.name.toLowerCase() === trimmed.toLowerCase())) {
+      showToast(`The category "${trimmed}" already exists.`, 'warning', 3000, 'Category Exists');
+      return;
+    }
+    const updated = [...packageGroups, { name: trimmed, items: [] }];
+    setPackageGroups(updated);
+    AsyncStorage.setItem('@shilpi_packages', JSON.stringify(updated)).catch(() => {});
+  };
+
+  const handleRenameCategory = (oldCategoryName: string, newCategoryName: string) => {
+    const trimmed = newCategoryName.trim();
+    if (!trimmed || trimmed.toLowerCase() === oldCategoryName.toLowerCase()) return;
+    if (
+      packageGroups.some(
+        (g) =>
+          g.name.toLowerCase() === trimmed.toLowerCase() &&
+          g.name.toLowerCase() !== oldCategoryName.toLowerCase()
+      )
+    ) {
+      showToast(`A category named "${trimmed}" already exists.`, 'warning', 3000, 'Category Exists');
+      return;
+    }
+    const updated = packageGroups.map((g) =>
+      g.name === oldCategoryName ? { ...g, name: trimmed } : g
+    );
+    setPackageGroups(updated);
+    AsyncStorage.setItem('@shilpi_packages', JSON.stringify(updated)).catch(() => {});
+  };
+
+  const handleDeleteCategory = (categoryName: string, moveServicesToCategory?: string) => {
+    const targetGroup = packageGroups.find((g) => g.name === categoryName);
+    const servicesToMove = targetGroup ? targetGroup.items : [];
+
+    let updated: PackageGroup[];
+    if (moveServicesToCategory && servicesToMove.length > 0) {
+      updated = packageGroups
+        .filter((g) => g.name !== categoryName)
+        .map((g) =>
+          g.name === moveServicesToCategory
+            ? { ...g, items: [...g.items, ...servicesToMove] }
+            : g
+        );
+    } else {
+      updated = packageGroups.filter((g) => g.name !== categoryName);
+    }
+
+    setPackageGroups(updated);
+    AsyncStorage.setItem('@shilpi_packages', JSON.stringify(updated)).catch(() => {});
+  };
+
+  const handleMovePackage = (fromGroup: string, toGroup: string, itemName: string) => {
+    if (fromGroup === toGroup) return;
+    const sourceGroup = packageGroups.find((g) => g.name === fromGroup);
+    const targetItem = sourceGroup?.items.find((i) => i.name === itemName);
+    if (!targetItem) return;
+
+    const updated = packageGroups.map((g) => {
+      if (g.name === fromGroup) {
+        return { ...g, items: g.items.filter((i) => i.name !== itemName) };
+      }
+      if (g.name === toGroup) {
+        return { ...g, items: [...g.items, targetItem] };
+      }
+      return g;
+    });
+
     setPackageGroups(updated);
     AsyncStorage.setItem('@shilpi_packages', JSON.stringify(updated)).catch(() => {});
   };
@@ -1162,14 +1371,13 @@ export const MainAppContainer: React.FC<MainAppContainerProps> = ({
       }
     }
 
-    Alert.alert(
-      remainingDue === 0 ? 'Full Balance Cleared 🎉' : 'Payment Recorded',
-      `Collected ${fmt(payAmount)} for ${target.client}.${
-        remainingDue > 0
-          ? ` Remaining due: ${fmt(remainingDue)}.`
-          : ' All dues are fully settled!'
-      }`
-    );
+    const title = remainingDue === 0 ? 'Full Balance Cleared 🎉' : 'Payment Recorded';
+    const message = `Collected ${fmt(payAmount)} for ${target.client}.${
+      remainingDue > 0
+        ? ` Remaining due: ${fmt(remainingDue)}.`
+        : ' All dues are fully settled!'
+    }`;
+    showToast(message, 'success', 3800, title);
 
     return true;
   };
@@ -1238,7 +1446,7 @@ export const MainAppContainer: React.FC<MainAppContainerProps> = ({
     const phoneKey = normalizePhoneKey(rawPhone);
 
     if (!cleanName || !phoneKey || phoneKey.length < 10) {
-      Alert.alert('Invalid Details', 'Name and valid 10-digit mobile number are required.');
+      showToast('Name and valid 10-digit mobile number are required.', 'warning', 3000, 'Invalid Details');
       return false;
     }
 
@@ -1246,10 +1454,7 @@ export const MainAppContainer: React.FC<MainAppContainerProps> = ({
       (c) => String(c.id) !== String(clientId) && normalizePhoneKey(c.phone) === phoneKey
     );
     if (dup) {
-      Alert.alert(
-        'Duplicate Mobile Number',
-        `This client was already registered in the name of "${dup.name}".`
-      );
+      showToast(`This client is already registered as "${dup.name}".`, 'warning', 3500, 'Duplicate Mobile Number');
       return false;
     }
 
@@ -1619,7 +1824,7 @@ export const MainAppContainer: React.FC<MainAppContainerProps> = ({
     });
 
     if (unpaid.length === 0) {
-      Alert.alert('All Settled', 'All client balances are settled right now.');
+      showToast('All client balances are settled right now.', 'info', 3000, 'All Settled');
       return;
     }
 
@@ -1807,6 +2012,9 @@ export const MainAppContainer: React.FC<MainAppContainerProps> = ({
             initialMonth={bookingInitialMonth}
             initialYear={bookingInitialYear}
             initialClientName={bookingClientName}
+            draft={bookingDraft}
+            onUpdateDraft={setBookingDraft}
+            onQuickAddClient={handleQuickAddClient}
             onSaveBooking={handleSaveBooking}
             onGoBack={handleGoBack}
             onStartNewClient={() => navigateTo('newclient')}
@@ -1838,6 +2046,10 @@ export const MainAppContainer: React.FC<MainAppContainerProps> = ({
             onAddPackage={handleAddPackage}
             onUpdatePackage={handleUpdatePackage}
             onDeletePackage={handleDeletePackage}
+            onAddCategory={handleAddCategory}
+            onRenameCategory={handleRenameCategory}
+            onDeleteCategory={handleDeleteCategory}
+            onMovePackage={handleMovePackage}
             onGoBack={handleGoBack}
           />
         )}
@@ -1848,6 +2060,7 @@ export const MainAppContainer: React.FC<MainAppContainerProps> = ({
             studioName={studioName}
             artistName={artistName}
             studioLogo={studioLogo}
+            bookings={bookings}
             onGoBack={handleGoBack}
           />
         )}

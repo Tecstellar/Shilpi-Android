@@ -60,8 +60,14 @@ export const QrScannerScreen: React.FC<QrScannerScreenProps> = ({ onSuccess, onC
         throw new Error(response.data.error?.message || 'Authorization failed');
       }
     } catch (err: any) {
-      Alert.alert('Pairing Error', err.message || 'Could not link with web terminal.', [
-        { text: 'Retry', onPress: () => setScanned(false) },
+      const msg = err.message || 'Could not link with web terminal.';
+      Alert.alert('Pairing Error', msg, [
+        {
+          text: 'Retry',
+          onPress: () => {
+            setTimeout(() => setScanned(false), 800);
+          },
+        },
       ]);
     } finally {
       setAuthorizing(false);

@@ -31,9 +31,9 @@ interface ClearDueModalProps {
   ) => Promise<boolean | void> | boolean | void;
 }
 
-// ----------------- Bespoke Luxury Vector Icons ----------------- //
+// ----------------- Bespoke Luxury Vector Icons (Pink Theme) ----------------- //
 
-const UpiVectorIcon = ({ color = '#4F46E5', size = 18 }: { color?: string; size?: number }) => (
+const UpiVectorIcon = ({ color = '#e8276b', size = 18 }: { color?: string; size?: number }) => (
   <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
     <Path
       d="M13 2L3 14H12L11 22L21 10H12L13 2Z"
@@ -45,7 +45,7 @@ const UpiVectorIcon = ({ color = '#4F46E5', size = 18 }: { color?: string; size?
   </Svg>
 );
 
-const CashVectorIcon = ({ color = '#059669', size = 18 }: { color?: string; size?: number }) => (
+const CashVectorIcon = ({ color = '#e8276b', size = 18 }: { color?: string; size?: number }) => (
   <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
     <Rect
       x="2"
@@ -64,7 +64,7 @@ const CashVectorIcon = ({ color = '#059669', size = 18 }: { color?: string; size
   </Svg>
 );
 
-const CardVectorIcon = ({ color = '#0284C7', size = 18 }: { color?: string; size?: number }) => (
+const CardVectorIcon = ({ color = '#e8276b', size = 18 }: { color?: string; size?: number }) => (
   <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
     <Rect
       x="2"
@@ -83,7 +83,7 @@ const CardVectorIcon = ({ color = '#0284C7', size = 18 }: { color?: string; size
   </Svg>
 );
 
-const BankVectorIcon = ({ color = '#475569', size = 18 }: { color?: string; size?: number }) => (
+const BankVectorIcon = ({ color = '#e8276b', size = 18 }: { color?: string; size?: number }) => (
   <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
     <Path
       d="M3 21H21M3 10H21M5 10V18M9 10V18M15 10V18M19 10V18M12 3L2 8V10H22V8L12 3Z"
@@ -138,32 +138,32 @@ const PAYMENT_MODES = [
     id: 'upi',
     label: 'UPI / GPay / PhonePe',
     sublabel: 'Instant digital QR & mobile payment',
-    iconColor: '#4F46E5',
-    iconBg: '#EEF2FF',
+    iconColor: '#e8276b',
+    iconBg: '#fff0f5',
     Icon: UpiVectorIcon,
   },
   {
     id: 'cash',
     label: 'Cash in Hand',
     sublabel: 'Physical currency collected at studio',
-    iconColor: '#059669',
-    iconBg: '#ECFDF5',
+    iconColor: '#e8276b',
+    iconBg: '#fff0f5',
     Icon: CashVectorIcon,
   },
   {
     id: 'card',
     label: 'Credit / Debit Card',
     sublabel: 'POS machine swipe or card payment',
-    iconColor: '#0284C7',
-    iconBg: '#F0F9FF',
+    iconColor: '#e8276b',
+    iconBg: '#fff0f5',
     Icon: CardVectorIcon,
   },
   {
     id: 'bank_transfer',
     label: 'Bank Transfer / NEFT',
     sublabel: 'Direct IMPS / NEFT account credit',
-    iconColor: '#475569',
-    iconBg: '#F1F5F9',
+    iconColor: '#e8276b',
+    iconBg: '#fff0f5',
     Icon: BankVectorIcon,
   },
 ];
@@ -578,13 +578,13 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-around',
-    backgroundColor: '#f8fafc',
-    borderRadius: 14,
-    paddingVertical: 12,
+    backgroundColor: '#fafafa',
+    borderRadius: 12,
+    paddingVertical: 10,
     paddingHorizontal: 10,
     borderWidth: 1,
-    borderColor: '#e2e8f0',
-    marginBottom: 14,
+    borderColor: 'rgba(18, 18, 18, 0.08)',
+    marginBottom: 12,
   },
   dueHeroCol: {
     alignItems: 'center',
@@ -592,20 +592,20 @@ const styles = StyleSheet.create({
   },
   dueHeroDivider: {
     width: 1,
-    height: 24,
-    backgroundColor: '#cbd5e1',
+    height: 22,
+    backgroundColor: 'rgba(18, 18, 18, 0.08)',
   },
   dueHeroLabel: {
     fontSize: 9,
-    fontWeight: '800',
+    fontWeight: '700',
     color: '#64748b',
-    letterSpacing: 0.6,
+    letterSpacing: 0.8,
   },
   dueHeroVal: {
-    fontSize: 14,
+    fontSize: 13.5,
     fontWeight: '700',
-    color: '#0f172a',
-    marginTop: 3,
+    color: '#121212',
+    marginTop: 2,
   },
   sectionLabel: {
     fontSize: 10,
@@ -689,73 +689,73 @@ const styles = StyleSheet.create({
     fontWeight: '800',
   },
 
-  // Dropdown Styles
+  // Dropdown Styles (Compact & Minimal)
   dropdownTrigger: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    backgroundColor: '#f8fafc',
-    borderWidth: 1.5,
-    borderColor: '#e2e8f0',
-    borderRadius: 14,
-    paddingVertical: 10,
-    paddingHorizontal: 12,
-    marginBottom: 12,
+    backgroundColor: '#fafafa',
+    borderWidth: 1,
+    borderColor: 'rgba(18, 18, 18, 0.09)',
+    borderRadius: 12,
+    paddingVertical: 7,
+    paddingHorizontal: 10,
+    marginBottom: 10,
   },
   dropdownTriggerLeft: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
+    gap: 10,
     flex: 1,
   },
   dropdownIconBadge: {
-    width: 36,
-    height: 36,
-    borderRadius: 10,
+    width: 30,
+    height: 30,
+    borderRadius: 8,
     alignItems: 'center',
     justifyContent: 'center',
   },
   dropdownSelectedLabel: {
-    fontSize: 13,
-    fontWeight: '800',
-    color: '#0f172a',
+    fontSize: 12.5,
+    fontWeight: '700',
+    color: '#121212',
     letterSpacing: -0.2,
   },
   dropdownSelectedSub: {
-    fontSize: 10.5,
-    fontWeight: '600',
-    color: '#64748b',
-    marginTop: 1,
+    fontSize: 10,
+    fontWeight: '500',
+    color: 'rgba(18, 18, 18, 0.5)',
+    marginTop: 0.5,
   },
   chevronWrap: {
-    width: 28,
-    height: 28,
-    borderRadius: 8,
+    width: 24,
+    height: 24,
+    borderRadius: 6,
     backgroundColor: '#ffffff',
     alignItems: 'center',
     justifyContent: 'center',
     borderWidth: 1,
-    borderColor: '#e2e8f0',
+    borderColor: 'rgba(18, 18, 18, 0.08)',
   },
   dropdownMenu: {
     backgroundColor: '#ffffff',
-    borderRadius: 14,
-    borderWidth: 1.5,
-    borderColor: '#e2e8f0',
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: 'rgba(18, 18, 18, 0.09)',
     marginTop: -4,
-    marginBottom: 14,
+    marginBottom: 12,
     overflow: 'hidden',
     shadowColor: '#000000',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.08,
-    shadowRadius: 8,
-    elevation: 4,
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.06,
+    shadowRadius: 6,
+    elevation: 3,
   },
   dropdownOptionRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingVertical: 10,
-    paddingHorizontal: 12,
+    paddingVertical: 7,
+    paddingHorizontal: 10,
     gap: 10,
   },
   dropdownOptionBorder: {

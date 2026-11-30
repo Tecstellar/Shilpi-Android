@@ -1,4 +1,6 @@
-import { Linking, Alert } from 'react-native';
+import { Linking, Platform } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { emitThemeToast, requestWhatsAppChoice } from '../context/ToastContext';
 
 /**
  * Normalizes any raw phone number string into an international WhatsApp-compatible format.
@@ -29,56 +31,134 @@ export function formatWhatsAppPhone(phone?: string | null): string {
 }
 
 /**
+ * Detects installed WhatsApp apps on this device.
+ * Tests whether regular WhatsApp and WhatsApp Business are installed.
+ */
+export async function detectInstalledWhatsAppApps(): Promise<{
+  hasRegular: boolean;
+  hasBusiness: boolean;
+}> {
+  let hasRegular = false;
+  let hasBusiness = false;
+
+  try {
+    hasRegular = await Linking.canOpenURL('whatsapp://send').catch(() => false);
+  } catch {}
+
+  try {
+    hasBusiness = await Linking.canOpenURL('whatsapp-smb://send').catch(() => false);
+  } catch {}
+
+  // Also verify stored preference if user previously used or configured WhatsApp Business
+  if (!hasBusiness) {
+    const stored = await AsyncStorage.getItem('@shilpi_has_whatsapp_business').catch(() => null);
+    if (stored === 'true') {
+      hasBusiness = true;
+    }
+  }
+
+  return { hasRegular, hasBusiness };
+}
+
+/**
+ * Checks whether WhatsApp Business is installed or available on this device.
+ */
+export async function detectHasWhatsAppBusiness(): Promise<boolean> {
+  const { hasBusiness } = await detectInstalledWhatsAppApps();
+  return hasBusiness;
+}
+
+/**
+ * Launches either regular WhatsApp or WhatsApp Business specifically.
+ */
+export async function launchSpecificWhatsApp(
+  appType: 'regular' | 'business',
+  cleanPhone: string,
+  encodedMsg: string
+): Promise<boolean> {
+  const queryParam = cleanPhone ? `phone=${cleanPhone}&text=${encodedMsg}` : `text=${encodedMsg}`;
+
+  if (appType === 'business') {
+    const businessScheme = `whatsapp-smb://send?${queryParam}`;
+    try {
+      await Linking.openURL(businessScheme);
+      return true;
+    } catch {
+      if (Platform.OS === 'android') {
+        try {
+          const androidIntentUrl = `intent://send?${queryParam}#Intent;package=com.whatsapp.w4b;scheme=whatsapp;end`;
+          await Linking.openURL(androidIntentUrl);
+          return true;
+        } catch {}
+      }
+      // Fallback to standard whatsapp://
+      try {
+        await Linking.openURL(`whatsapp://send?${queryParam}`);
+        return true;
+      } catch {
+        emitThemeToast('WhatsApp Business could not be opened.', 'warning', 3000, 'WHATSAPP');
+        return false;
+      }
+    }
+  }
+
+  // Regular WhatsApp
+  const deepLinkUrl = `whatsapp://send?${queryParam}`;
+  const webFallbackUrl = cleanPhone
+    ? `https://wa.me/${cleanPhone}?text=${encodedMsg}`
+    : `https://api.whatsapp.com/send?text=${encodedMsg}`;
+
+  try {
+    await Linking.openURL(deepLinkUrl);
+    return true;
+  } catch {
+    try {
+      await Linking.openURL(webFallbackUrl);
+      return true;
+    } catch {
+      emitThemeToast('Could not open WhatsApp on this device.', 'warning', 3000, 'WHATSAPP');
+      return false;
+    }
+  }
+}
+
+/**
  * Directly opens WhatsApp chat for a specific phone number with a pre-filled template message.
- * Falls back to WhatsApp web / universal wa.me link if deep link scheme encounters an issue,
- * or general WhatsApp share if phone number is not available.
+ * - If only WhatsApp is installed -> opens WhatsApp directly without prompting.
+ * - If only WhatsApp Business is installed -> opens WhatsApp Business directly without prompting.
+ * - If BOTH WhatsApp and WhatsApp Business are installed -> prompts with our White & Pink luxury themed modal.
  */
 export async function openWhatsAppDirect(phone?: string | null, message: string = ''): Promise<boolean> {
   const cleanPhone = formatWhatsAppPhone(phone);
   const encodedMsg = encodeURIComponent(message);
 
-  if (cleanPhone) {
-    const deepLinkUrl = `whatsapp://send?phone=${cleanPhone}&text=${encodedMsg}`;
-    const webFallbackUrl = `https://wa.me/${cleanPhone}?text=${encodedMsg}`;
+  const { hasRegular, hasBusiness } = await detectInstalledWhatsAppApps();
 
-    try {
-      // First try direct WhatsApp native deep link
-      await Linking.openURL(deepLinkUrl);
-      return true;
-    } catch (err) {
-      // Fallback to wa.me universal link (opens WhatsApp app or web)
-      try {
-        await Linking.openURL(webFallbackUrl);
-        return true;
-      } catch (fallbackErr) {
-        Alert.alert(
-          'WhatsApp Not Found',
-          'Could not open WhatsApp on this device. Please verify that WhatsApp is installed.'
-        );
-        return false;
-      }
-    }
-  } else {
-    // If no phone number is provided, open WhatsApp with contact selector
-    const generalDeepLink = `whatsapp://send?text=${encodedMsg}`;
-    const generalWebFallback = `https://api.whatsapp.com/send?text=${encodedMsg}`;
-
-    try {
-      await Linking.openURL(generalDeepLink);
-      return true;
-    } catch {
-      try {
-        await Linking.openURL(generalWebFallback);
-        return true;
-      } catch {
-        Alert.alert(
-          'WhatsApp Not Found',
-          'Could not open WhatsApp on this device. Please verify that WhatsApp is installed.'
-        );
-        return false;
-      }
-    }
+  // Case 1: Device has ONLY WhatsApp Business (not regular)
+  if (hasBusiness && !hasRegular) {
+    return launchSpecificWhatsApp('business', cleanPhone, encodedMsg);
   }
+
+  // Case 2: Device has ONLY regular WhatsApp (not business)
+  if (hasRegular && !hasBusiness) {
+    return launchSpecificWhatsApp('regular', cleanPhone, encodedMsg);
+  }
+
+  // Case 3: Device has BOTH WhatsApp and WhatsApp Business installed
+  if (hasBusiness && hasRegular) {
+    const choice = await requestWhatsAppChoice();
+    if (choice === 'cancel') {
+      return false;
+    }
+    // Remember if business was selected
+    if (choice === 'business') {
+      await AsyncStorage.setItem('@shilpi_has_whatsapp_business', 'true').catch(() => {});
+    }
+    return launchSpecificWhatsApp(choice, cleanPhone, encodedMsg);
+  }
+
+  // Default fallback if neither scheme returned true (e.g. testing on web/sim)
+  return launchSpecificWhatsApp('regular', cleanPhone, encodedMsg);
 }
 
 /**

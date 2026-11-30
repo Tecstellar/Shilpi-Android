@@ -9,13 +9,35 @@ import {
   Easing,
 } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import Svg, { Path, Circle, Polyline, Line } from 'react-native-svg';
 import { ThemeColors } from '../theme/colors';
 import { useTheme } from '../theme/ThemeContext';
+import { useToast } from '../context/ToastContext';
 import {
   Booking,
   QUOTES,
   fmt,
 } from '../data/prototypeData';
+
+const CheckVectorIcon = ({ color = '#ffffff', size = 11 }: { color?: string; size?: number }) => (
+  <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={3}>
+    <Polyline points="20 6 9 17 4 12" strokeLinecap="round" strokeLinejoin="round" />
+  </Svg>
+);
+
+const ReminderVectorIcon = ({ color = '#E8276B', size = 11 }: { color?: string; size?: number }) => (
+  <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={2.4}>
+    <Path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9" strokeLinecap="round" strokeLinejoin="round" />
+    <Path d="M13.73 21a2 2 0 0 1-3.46 0" strokeLinecap="round" strokeLinejoin="round" />
+  </Svg>
+);
+
+const CloseCrossVectorIcon = ({ color = '#4B5563', size = 10 }: { color?: string; size?: number }) => (
+  <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={2.6}>
+    <Line x1={18} y1={6} x2={6} y2={18} strokeLinecap="round" />
+    <Line x1={6} y1={6} x2={18} y2={18} strokeLinecap="round" />
+  </Svg>
+);
 
 interface HomeScreenProps {
   bookings: Booking[];
@@ -346,8 +368,10 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                     style={styles.quickActionPaidBtn}
                     onPress={() => onMarkFullyPaid(b.id)}
                     activeOpacity={0.8}
+                    accessibilityLabel="Mark booking as paid"
                   >
-                    <Text style={styles.quickActionPaidText}>MARK PAID</Text>
+                    <CheckVectorIcon color="#ffffff" size={11} />
+                    <Text style={styles.quickActionPaidText}>PAID</Text>
                   </TouchableOpacity>
                 )}
                 {b.status === 'Upcoming' && onSendBookingReminder && (
@@ -355,8 +379,10 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                     style={styles.quickActionSecondaryBtn}
                     onPress={() => onSendBookingReminder(b)}
                     activeOpacity={0.8}
+                    accessibilityLabel="Send reminder on WhatsApp"
                   >
-                    <Text style={styles.quickActionSecondaryText}>SEND REMINDER</Text>
+                    <ReminderVectorIcon color={colors.accent} size={11} />
+                    <Text style={styles.quickActionSecondaryText}>REMIND</Text>
                   </TouchableOpacity>
                 )}
                 {b.status !== 'Closed' && onCloseBooking && (
@@ -364,8 +390,10 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                     style={styles.quickActionCloseBtn}
                     onPress={() => onCloseBooking(b)}
                     activeOpacity={0.8}
+                    accessibilityLabel="Close booking"
                   >
-                    <Text style={styles.quickActionCloseText}>CLOSE BOOKING</Text>
+                    <CloseCrossVectorIcon color="#4B5563" size={10} />
+                    <Text style={styles.quickActionCloseText}>CLOSE</Text>
                   </TouchableOpacity>
                 )}
               </View>
@@ -1034,12 +1062,14 @@ const createStyles = (colors: ThemeColors) =>
   },
   bookingDetails: {
     flex: 1,
-    paddingHorizontal: 12,
+    minWidth: 0,
+    paddingHorizontal: 10,
   },
   clientName: {
     fontSize: 14.5,
     fontWeight: '700',
     color: '#121212',
+    flexShrink: 1,
   },
   packagesText: {
     fontSize: 12,
@@ -1053,6 +1083,8 @@ const createStyles = (colors: ThemeColors) =>
   },
   amountColumn: {
     alignItems: 'flex-end',
+    flexShrink: 0,
+    minWidth: 72,
   },
   totalAmount: {
     fontSize: 13.5,
@@ -1085,12 +1117,15 @@ const createStyles = (colors: ThemeColors) =>
   clientStatusRow: {
     flexDirection: 'row',
     alignItems: 'center',
+    flexWrap: 'wrap',
     gap: 6,
+    flexShrink: 1,
   },
   miniStatusBadge: {
     paddingHorizontal: 6,
     paddingVertical: 1.5,
     borderRadius: 6,
+    flexShrink: 0,
   },
   miniStatusUpcoming: {
     backgroundColor: colors.palePinkBorder,
@@ -1376,50 +1411,72 @@ const createStyles = (colors: ThemeColors) =>
   },
   dayQuickActionsRow: {
     flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 6,
+    alignItems: 'center',
+    gap: 8,
     paddingHorizontal: 12,
     paddingBottom: 10,
-    paddingTop: 2,
+    paddingTop: 8,
+    borderTopWidth: 1,
+    borderTopColor: 'rgba(18, 18, 18, 0.05)',
   },
   quickActionPaidBtn: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 5,
     backgroundColor: '#16a34a',
-    paddingVertical: 5,
-    paddingHorizontal: 10,
+    paddingVertical: 7,
+    paddingHorizontal: 6,
     borderRadius: 8,
   },
   quickActionPaidText: {
     color: '#ffffff',
-    fontSize: 9.5,
+    fontSize: 10,
     fontWeight: '700',
-    letterSpacing: 0.5,
+    letterSpacing: 0.4,
   },
   quickActionSecondaryBtn: {
-    backgroundColor: colors.palePinkBorder,
-    paddingVertical: 5,
-    paddingHorizontal: 10,
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 5,
+    backgroundColor: '#FFF0F5',
+    borderWidth: 1,
+    borderColor: '#F8D2E0',
+    paddingVertical: 7,
+    paddingHorizontal: 6,
     borderRadius: 8,
   },
   quickActionSecondaryText: {
-    color: colors.deep,
-    fontSize: 9.5,
+    color: colors.accent,
+    fontSize: 10,
     fontWeight: '700',
-    letterSpacing: 0.5,
+    letterSpacing: 0.4,
   },
   quickActionCloseBtn: {
-    backgroundColor: '#121212',
-    paddingVertical: 5,
-    paddingHorizontal: 10,
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 5,
+    backgroundColor: '#F3F4F6',
+    borderWidth: 1,
+    borderColor: 'rgba(18, 18, 18, 0.08)',
+    paddingVertical: 7,
+    paddingHorizontal: 6,
     borderRadius: 8,
   },
   quickActionCloseText: {
-    color: '#ffffff',
-    fontSize: 9.5,
+    color: '#374151',
+    fontSize: 10,
     fontWeight: '700',
-    letterSpacing: 0.5,
+    letterSpacing: 0.4,
   },
   selectedDayTimeCol: {
     width: 60,
+    flexShrink: 0,
   },
   selectedDayTime: {
     fontSize: 12,
@@ -1433,12 +1490,14 @@ const createStyles = (colors: ThemeColors) =>
   },
   selectedDayInfoCol: {
     flex: 1,
+    minWidth: 0,
     paddingHorizontal: 8,
   },
   selectedDayClient: {
     fontSize: 13,
     fontWeight: '700',
     color: '#121212',
+    flexShrink: 1,
   },
   selectedDaySub: {
     fontSize: 11,

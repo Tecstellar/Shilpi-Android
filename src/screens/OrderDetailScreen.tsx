@@ -18,6 +18,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import Svg, { Path, Circle, Polyline } from 'react-native-svg';
 import { ThemeColors } from '../theme/colors';
 import { useTheme } from '../theme/ThemeContext';
+import { useToast } from '../context/ToastContext';
 import { Booking, fmt } from '../data/prototypeData';
 import { ClearDueModal } from '../components/ClearDueModal';
 
@@ -112,6 +113,7 @@ export const OrderDetailScreen: React.FC<OrderDetailScreenProps> = ({
   onRecordPayment,
 }) => {
   const { colors } = useTheme();
+  const { showToast } = useToast();
   const styles = useMemo(() => createStyles(colors), [colors]);
   const { width, fontScale } = useWindowDimensions();
   const insets = useSafeAreaInsets();
@@ -240,22 +242,22 @@ export const OrderDetailScreen: React.FC<OrderDetailScreenProps> = ({
         </View>
 
       <View style={styles.tableCard}>
-        {/* Studio Logo Header stamped on the bill */}
-        {profile.logoUri ? (
-          <View style={styles.billBrandRow}>
+        {/* Studio Logo & Header stamped on the bill — Centered */}
+        <View style={styles.billBrandRow}>
+          {profile.logoUri ? (
             <View style={styles.billLogoBox}>
               <Image source={{ uri: profile.logoUri }} style={styles.billLogoImage} resizeMode="cover" />
             </View>
-            <View style={styles.billBrandDetails}>
-              <Text style={styles.billBusinessName} numberOfLines={1}>
-                {profile.businessName || 'Beauty & Bridal Studio'}
-              </Text>
-              <Text style={styles.billRefLine}>
-                Client Invoice · {order.ref}
-              </Text>
-            </View>
+          ) : null}
+          <View style={styles.billBrandDetails}>
+            <Text style={styles.billBusinessName} numberOfLines={1}>
+              {profile.businessName || 'Beauty & Bridal Studio'}
+            </Text>
+            <Text style={styles.billRefLine}>
+              Client Invoice · {order.ref}
+            </Text>
           </View>
-        ) : null}
+        </View>
 
         {order.items.map((item, idx) => (
           <View key={idx} style={styles.tableRow}>
@@ -554,46 +556,59 @@ const createStyles = (colors: ThemeColors) =>
   },
   tableCard: {
     backgroundColor: '#ffffff',
-    borderTopWidth: 1,
-    borderBottomWidth: 1,
-    borderColor: 'rgba(18, 18, 18, 0.07)',
-    paddingHorizontal: 16,
-    paddingTop: 14,
+    borderRadius: 16,
+    borderWidth: 1.5,
+    borderColor: '#F8D2E0',
+    marginHorizontal: 16,
+    paddingHorizontal: 18,
+    paddingTop: 16,
+    paddingBottom: 16,
+    shadowColor: colors.accent,
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.08,
+    shadowRadius: 10,
+    elevation: 3,
   },
   billBrandRow: {
-    flexDirection: 'row',
+    flexDirection: 'column',
     alignItems: 'center',
-    paddingBottom: 12,
-    marginBottom: 12,
+    justifyContent: 'center',
+    paddingBottom: 14,
+    marginBottom: 14,
     borderBottomWidth: 1,
     borderBottomColor: 'rgba(18, 18, 18, 0.08)',
   },
   billLogoBox: {
-    width: 40,
-    height: 40,
-    borderRadius: 10,
+    width: 48,
+    height: 48,
+    borderRadius: 24,
     overflow: 'hidden',
-    borderWidth: 1,
+    borderWidth: 1.5,
     borderColor: colors.palePinkBorder,
     backgroundColor: colors.tint2,
-    marginRight: 10,
+    alignSelf: 'center',
+    marginBottom: 8,
   },
   billLogoImage: {
     width: '100%',
     height: '100%',
   },
   billBrandDetails: {
-    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   billBusinessName: {
-    fontSize: 14,
+    fontSize: 15,
     fontWeight: '700',
     color: '#121212',
+    textAlign: 'center',
   },
   billRefLine: {
-    fontSize: 11,
-    color: 'rgba(18, 18, 18, 0.5)',
-    marginTop: 2,
+    fontSize: 11.5,
+    color: 'rgba(18, 18, 18, 0.55)',
+    marginTop: 3,
+    textAlign: 'center',
+    letterSpacing: 0.3,
   },
   tableRow: {
     flexDirection: 'row',

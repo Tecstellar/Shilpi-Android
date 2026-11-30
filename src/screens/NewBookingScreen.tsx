@@ -18,6 +18,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Path, Circle, Polyline, Line } from 'react-native-svg';
 import { ThemeColors } from '../theme/colors';
 import { useTheme } from '../theme/ThemeContext';
+import { useToast } from '../context/ToastContext';
 import {
   Client,
   PackageGroup,
@@ -136,6 +137,19 @@ const TIME_PRESETS: { label: string; hour: number; minute: number; period: 'AM' 
   { label: '4:30 PM', hour: 4, minute: 30, period: 'PM' },
 ];
 
+export interface BookingDraft {
+  selectedPackages?: string[];
+  advanceText?: string;
+  travelText?: string;
+  venue?: string;
+  notes?: string;
+  selectedDay?: number;
+  selectedMonthShort?: string;
+  selectedYear?: number;
+  time?: string;
+  selectedClient?: string;
+}
+
 interface NewBookingScreenProps {
   clients: Client[];
   packageGroups: PackageGroup[];
@@ -144,6 +158,9 @@ interface NewBookingScreenProps {
   initialMonth?: string;
   initialYear?: number;
   initialClientName?: string;
+  draft?: BookingDraft | null;
+  onUpdateDraft?: (draft: BookingDraft) => void;
+  onQuickAddClient?: (newClient: { name: string; phone: string }) => Promise<void> | void;
   onSaveBooking: (newBooking: Partial<Booking>) => void;
   onGoBack: () => void;
   onStartNewClient: () => void;
@@ -157,10 +174,14 @@ export const NewBookingScreen: React.FC<NewBookingScreenProps> = ({
   initialMonth,
   initialYear,
   initialClientName,
+  draft,
+  onUpdateDraft,
+  onQuickAddClient,
   onSaveBooking,
   onStartNewClient,
 }) => {
   const { colors } = useTheme();
+  const { showToast } = useToast();
   const styles = useMemo(() => createStyles(colors), [colors]);
   const { width, fontScale } = useWindowDimensions();
   const insets = useSafeAreaInsets();
@@ -173,36 +194,61 @@ export const NewBookingScreen: React.FC<NewBookingScreenProps> = ({
   const currentMonthIdx = now.getMonth();
   const currentYear = now.getFullYear();
 
-  const resolvedInitMonthIdx = initialMonth
+  const resolvedInitMonthIdx = draft?.selectedMonthShort
+    ? Math.max(0, MONTH_SHORT.indexOf(draft.selectedMonthShort))
+    : initialMonth
     ? Math.max(0, MONTH_SHORT.indexOf(initialMonth))
     : currentMonthIdx;
-  const resolvedInitYear = initialYear || currentYear;
+  const resolvedInitYear = draft?.selectedYear || initialYear || currentYear;
 
   const [selectedClient, setSelectedClient] = useState<string>(
-    initialClientName || ''
+    draft?.selectedClient || initialClientName || ''
   );
   const [clientSearchQuery, setClientSearchQuery] = useState('');
+  const [highlightClient, setHighlightClient] = useState(false);
+  const [quickAddModalVisible, setQuickAddModalVisible] = useState(false);
+  const [quickAddName, setQuickAddName] = useState('');
+  const [quickAddPhone, setQuickAddPhone] = useState('');
+
   const [monthOffset, setMonthOffset] = useState<number>(
-    initialMonth || initialYear
+    initialMonth || initialYear || draft?.selectedMonthShort || draft?.selectedYear
       ? (resolvedInitYear - currentYear) * 12 + (resolvedInitMonthIdx - currentMonthIdx)
       : 0
   );
-  const [selectedDay, setSelectedDay] = useState<number>(initialDay || currentDay);
+  const [selectedDay, setSelectedDay] = useState<number>(draft?.selectedDay || initialDay || currentDay);
   const [selectedMonthShort, setSelectedMonthShort] = useState<string>(
-    initialMonth || MONTH_SHORT[currentMonthIdx]
+    draft?.selectedMonthShort || initialMonth || MONTH_SHORT[currentMonthIdx]
   );
   const [selectedYear, setSelectedYear] = useState<number>(resolvedInitYear);
 
-  const [time, setTime] = useState('6:30 AM');
+  const [time, setTime] = useState(draft?.time || '6:30 AM');
   const [timeModalVisible, setTimeModalVisible] = useState(false);
   const [pickerHour, setPickerHour] = useState(6);
   const [pickerMinute, setPickerMinute] = useState(30);
   const [pickerPeriod, setPickerPeriod] = useState<'AM' | 'PM'>('AM');
-  const [selectedPackages, setSelectedPackages] = useState<string[]>([]);
-  const [advanceText, setAdvanceText] = useState('');
-  const [travelText, setTravelText] = useState('');
-  const [venue, setVenue] = useState('');
-  const [notes, setNotes] = useState('');
+  const [selectedPackages, setSelectedPackages] = useState<string[]>(draft?.selectedPackages || []);
+  const [advanceText, setAdvanceText] = useState(draft?.advanceText || '');
+  const [travelText, setTravelText] = useState(draft?.travelText || '');
+  const [venue, setVenue] = useState(draft?.venue || '');
+  const [notes, setNotes] = useState(draft?.notes || '');
+
+  // Keep draft updated in parent so navigation away never wipes data
+  useEffect(() => {
+    if (onUpdateDraft) {
+      onUpdateDraft({
+        selectedClient,
+        selectedPackages,
+        advanceText,
+        travelText,
+        venue,
+        notes,
+        selectedDay,
+        selectedMonthShort,
+        selectedYear,
+        time,
+      });
+    }
+  }, [selectedClient, selectedPackages, advanceText, travelText, venue, notes, selectedDay, selectedMonthShort, selectedYear, time, onUpdateDraft]);
 
   const openTimePicker = () => {
     const match = time.trim().match(/^(\d{1,2}):(\d{2})\s*(AM|PM)$/i);
@@ -309,12 +355,29 @@ export const NewBookingScreen: React.FC<NewBookingScreenProps> = ({
     setSelectedYear(displayedYear);
   };
 
+  const handleConfirmQuickAddClient = async () => {
+    const trimmedName = quickAddName.trim();
+    if (!trimmedName) {
+      showToast('Please enter client name', 'warning');
+      return;
+    }
+    const cleanPhone = quickAddPhone.trim();
+    if (onQuickAddClient) {
+      await onQuickAddClient({ name: trimmedName, phone: cleanPhone });
+    }
+    setSelectedClient(trimmedName);
+    setClientSearchQuery('');
+    setQuickAddModalVisible(false);
+    setQuickAddName('');
+    setQuickAddPhone('');
+    setHighlightClient(false);
+    showToast(`Client "${trimmedName}" selected`, 'success');
+  };
+
   const handleSave = () => {
     if (!selectedClient.trim()) {
-      Alert.alert(
-        'Select Client',
-        'Please select a client or tap "+ New client" to add one first.'
-      );
+      showToast('Please select or add a client to save this booking.', 'warning');
+      setHighlightClient(true);
       return;
     }
 
@@ -375,139 +438,134 @@ export const NewBookingScreen: React.FC<NewBookingScreenProps> = ({
         <View style={styles.sectionCard}>
           <View style={styles.clientHeaderRow}>
             <Text style={styles.sectionTitle}>CLIENT</Text>
-            {onStartNewClient && (
-              <TouchableOpacity
-                style={styles.newClientHeaderBtn}
-                onPress={onStartNewClient}
-                activeOpacity={0.75}
-                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-              >
-                <PlusSmallVectorIcon />
-                <Text style={styles.newClientHeaderText}>New client</Text>
-              </TouchableOpacity>
-            )}
+            <TouchableOpacity
+              style={styles.newClientHeaderBtn}
+              onPress={() => {
+                setQuickAddName(clientSearchQuery.trim());
+                setQuickAddModalVisible(true);
+              }}
+              activeOpacity={0.75}
+              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+            >
+              <PlusSmallVectorIcon />
+              <Text style={styles.newClientHeaderText}>New client</Text>
+            </TouchableOpacity>
           </View>
 
-          {/* If a client is selected, show their selected card */}
-          {selectedClient ? (
-            <View style={styles.selectedClientCard}>
-              <View style={styles.selectedClientAvatar}>
-                <Text style={styles.selectedClientAvatarText}>
-                  {first(selectedClient).charAt(0).toUpperCase()}
-                </Text>
-              </View>
-              <View style={styles.selectedClientInfo}>
-                <View style={styles.selectedClientNameRow}>
-                  <Text style={styles.selectedClientName} numberOfLines={1}>
-                    {selectedClient}
-                  </Text>
-                  <View style={styles.selectedBadgePill}>
+          {/* Search Box / Minimal Selected Client Display */}
+          <View style={styles.searchBoxWrap}>
+            <View
+              style={[
+                styles.clientSearchInputBox,
+                Boolean(selectedClient) && styles.clientSearchSelectedBox,
+                highlightClient && !selectedClient && styles.clientSearchHighlightBox,
+              ]}
+            >
+              {selectedClient ? (
+                <>
+                  <View style={styles.selectedMinimalIconCircle}>
                     <CheckVectorIcon />
-                    <Text style={styles.selectedBadgeText}>SELECTED</Text>
                   </View>
-                </View>
-                {(() => {
-                  const matched = clients.find(
-                    (c) => c.name.toLowerCase() === selectedClient.toLowerCase()
-                  );
-                  return matched?.phone ? (
-                    <Text style={styles.selectedClientMeta}>{matched.phone}</Text>
-                  ) : null;
-                })()}
-              </View>
-              <TouchableOpacity
-                style={styles.changeClientBtn}
-                onPress={() => {
-                  setSelectedClient('');
-                  setClientSearchQuery('');
-                }}
-                activeOpacity={0.7}
-              >
-                <Text style={styles.changeClientBtnText}>Change</Text>
-              </TouchableOpacity>
-            </View>
-          ) : (
-            /* Search input box when no client is selected */
-            <View style={styles.searchBoxWrap}>
-              <View style={styles.clientSearchInputBox}>
-                <SearchVectorIcon color={colors.accent} size={18} />
-                <TextInput
-                  style={styles.clientSearchTextInput}
-                  placeholder="Search client by name or phone..."
-                  placeholderTextColor="rgba(18, 18, 18, 0.4)"
-                  value={clientSearchQuery}
-                  onChangeText={setClientSearchQuery}
-                  autoCorrect={false}
-                />
-                {clientSearchQuery.length > 0 && (
-                  <TouchableOpacity
-                    onPress={() => setClientSearchQuery('')}
-                    hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-                  >
-                    <CloseSmallVectorIcon color="rgba(18, 18, 18, 0.5)" size={14} />
-                  </TouchableOpacity>
-                )}
-              </View>
-
-              {/* Character Search Results */}
-              {clientSearchQuery.trim().length > 0 ? (
-                filteredClients.length > 0 ? (
-                  <View style={styles.clientResultsList}>
-                    {filteredClients.map((c) => (
-                      <TouchableOpacity
-                        key={String(c.id)}
-                        style={styles.clientResultRow}
-                        onPress={() => {
-                          setSelectedClient(c.name);
-                          setClientSearchQuery('');
-                        }}
-                        activeOpacity={0.7}
-                      >
-                        <View style={styles.resultAvatarChip}>
-                          <Text style={styles.resultAvatarText}>
-                            {c.name.charAt(0).toUpperCase()}
-                          </Text>
-                        </View>
-                        <View style={styles.resultInfoCol}>
-                          <Text style={styles.resultNameText}>{c.name}</Text>
-                          {c.phone ? (
-                            <Text style={styles.resultMetaText}>{c.phone}</Text>
-                          ) : null}
-                        </View>
-                        <View style={styles.selectArrowPill}>
-                          <Text style={styles.selectArrowText}>Select</Text>
-                        </View>
-                      </TouchableOpacity>
-                    ))}
-                  </View>
-                ) : (
-                  <View style={styles.noResultsBox}>
-                    <Text style={styles.noResultsText}>
-                      No clients found containing "{clientSearchQuery}".
+                  <View style={styles.selectedMinimalTextWrap}>
+                    <Text style={styles.selectedMinimalName} numberOfLines={1}>
+                      {selectedClient}
+                      {(() => {
+                        const matched = clients.find(
+                          (c) => c.name.toLowerCase() === selectedClient.toLowerCase()
+                        );
+                        return matched?.phone ? `  ·  ${matched.phone}` : '';
+                      })()}
                     </Text>
-                    {onStartNewClient && (
-                      <TouchableOpacity
-                        style={styles.noResultsAddBtn}
-                        onPress={onStartNewClient}
-                        activeOpacity={0.8}
-                      >
-                        <PlusSmallVectorIcon />
-                        <Text style={styles.noResultsAddText}>
-                          Add "{clientSearchQuery}" as New Client
-                        </Text>
-                      </TouchableOpacity>
-                    )}
                   </View>
-                )
+                  <TouchableOpacity
+                    style={styles.selectedMinimalChangeBtn}
+                    onPress={() => {
+                      setSelectedClient('');
+                      setClientSearchQuery('');
+                    }}
+                    activeOpacity={0.7}
+                    hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                    accessibilityLabel="Change selected client"
+                  >
+                    <CloseSmallVectorIcon color="rgba(18, 18, 18, 0.6)" size={14} />
+                  </TouchableOpacity>
+                </>
               ) : (
-                <View style={styles.searchPromptBox}>
-                  <Text style={styles.searchPromptText}>
-                    Type any character to search clients by name or phone
-                  </Text>
-                </View>
+                <>
+                  <SearchVectorIcon color={colors.accent} size={18} />
+                  <TextInput
+                    style={styles.clientSearchTextInput}
+                    placeholder="Search client by name or phone..."
+                    placeholderTextColor="rgba(18, 18, 18, 0.4)"
+                    value={clientSearchQuery}
+                    onChangeText={setClientSearchQuery}
+                    autoCorrect={false}
+                  />
+                  {clientSearchQuery.length > 0 && (
+                    <TouchableOpacity
+                      onPress={() => setClientSearchQuery('')}
+                      hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                    >
+                      <CloseSmallVectorIcon color="rgba(18, 18, 18, 0.5)" size={14} />
+                    </TouchableOpacity>
+                  )}
+                </>
               )}
             </View>
-          )}
+
+            {/* Character Search Results (only shown when typing and no client selected) */}
+            {!selectedClient && clientSearchQuery.trim().length > 0 && (
+              filteredClients.length > 0 ? (
+                <View style={styles.clientResultsList}>
+                  {filteredClients.map((c) => (
+                    <TouchableOpacity
+                      key={String(c.id)}
+                      style={styles.clientResultRow}
+                      onPress={() => {
+                        setSelectedClient(c.name);
+                        setClientSearchQuery('');
+                      }}
+                      activeOpacity={0.7}
+                    >
+                      <View style={styles.resultAvatarChip}>
+                        <Text style={styles.resultAvatarText}>
+                          {c.name.charAt(0).toUpperCase()}
+                        </Text>
+                      </View>
+                      <View style={styles.resultInfoCol}>
+                        <Text style={styles.resultNameText}>{c.name}</Text>
+                        {c.phone ? (
+                          <Text style={styles.resultMetaText}>{c.phone}</Text>
+                        ) : null}
+                      </View>
+                      <View style={styles.selectArrowPill}>
+                        <Text style={styles.selectArrowText}>Select</Text>
+                      </View>
+                    </TouchableOpacity>
+                  ))}
+                </View>
+              ) : (
+                <View style={styles.noResultsBox}>
+                  <Text style={styles.noResultsText}>
+                    No clients found containing "{clientSearchQuery}".
+                  </Text>
+                  <TouchableOpacity
+                    style={styles.noResultsAddBtn}
+                    onPress={() => {
+                      setQuickAddName(clientSearchQuery.trim());
+                      setQuickAddModalVisible(true);
+                    }}
+                    activeOpacity={0.8}
+                  >
+                    <PlusSmallVectorIcon />
+                    <Text style={styles.noResultsAddText}>
+                      Add "{clientSearchQuery}" as New Client
+                    </Text>
+                  </TouchableOpacity>
+                </View>
+              )
+            )}
+          </View>
         </View>
 
         {/* 2. Full Month Calendar & Date Availability */}
@@ -962,6 +1020,64 @@ export const NewBookingScreen: React.FC<NewBookingScreenProps> = ({
           </View>
         </View>
       </Modal>
+
+      {/* Quick Add Client Modal — Preserves 100% of Form Data without screen re-mount */}
+      <Modal
+        visible={quickAddModalVisible}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setQuickAddModalVisible(false)}
+      >
+        <View style={styles.modalBackdrop}>
+          <View style={styles.quickAddModalCard}>
+            <View style={styles.quickAddModalHeader}>
+              <Text style={styles.quickAddModalTitle}>Quick Add Client</Text>
+              <Text style={styles.quickAddModalSub}>All entered booking details remain saved</Text>
+            </View>
+
+            <View style={styles.quickAddInputGroup}>
+              <Text style={styles.quickAddLabel}>CLIENT NAME *</Text>
+              <TextInput
+                style={styles.quickAddInput}
+                placeholder="e.g. Priya Sharma"
+                placeholderTextColor="rgba(18, 18, 18, 0.4)"
+                value={quickAddName}
+                onChangeText={setQuickAddName}
+                autoFocus
+              />
+            </View>
+
+            <View style={styles.quickAddInputGroup}>
+              <Text style={styles.quickAddLabel}>PHONE NUMBER (OPTIONAL)</Text>
+              <TextInput
+                style={styles.quickAddInput}
+                placeholder="10-digit mobile number"
+                placeholderTextColor="rgba(18, 18, 18, 0.4)"
+                value={quickAddPhone}
+                onChangeText={setQuickAddPhone}
+                keyboardType="phone-pad"
+              />
+            </View>
+
+            <View style={styles.modalFooterRow}>
+              <TouchableOpacity
+                style={styles.modalCancelBtn}
+                onPress={() => setQuickAddModalVisible(false)}
+                activeOpacity={0.8}
+              >
+                <Text style={styles.modalCancelText}>CANCEL</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={styles.modalConfirmBtn}
+                onPress={handleConfirmQuickAddClient}
+                activeOpacity={0.85}
+              >
+                <Text style={styles.modalConfirmText}>ADD & SELECT</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
     </KeyboardAvoidingView>
   );
 };
@@ -1023,74 +1139,32 @@ const createStyles = (colors: ThemeColors) =>
     fontWeight: '700',
     color: colors.deep,
   },
-  selectedClientCard: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: '#fafafa',
-    borderWidth: 1.5,
-    borderColor: colors.accent,
-    borderRadius: 14,
-    padding: 12,
-    gap: 12,
+  clientSearchSelectedBox: {
+    backgroundColor: '#fff5f8',
+    borderWidth: 1,
+    borderColor: 'rgba(232, 39, 107, 0.28)',
   },
-  selectedClientAvatar: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    backgroundColor: colors.tint,
+  selectedMinimalIconCircle: {
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    backgroundColor: '#ffeef4',
     alignItems: 'center',
     justifyContent: 'center',
   },
-  selectedClientAvatarText: {
-    fontSize: 16,
-    fontWeight: '700',
-    color: colors.deep,
-  },
-  selectedClientInfo: {
+  selectedMinimalTextWrap: {
     flex: 1,
-    minWidth: 0,
+    paddingHorizontal: 4,
   },
-  selectedClientNameRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
-  selectedClientName: {
-    fontSize: 15,
+  selectedMinimalName: {
+    fontSize: 13.5,
     fontWeight: '700',
     color: '#121212',
-    flexShrink: 1,
   },
-  selectedBadgePill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 3,
-    backgroundColor: '#ecfdf5',
-    paddingHorizontal: 7,
-    paddingVertical: 2,
+  selectedMinimalChangeBtn: {
+    padding: 6,
     borderRadius: 6,
-  },
-  selectedBadgeText: {
-    fontSize: 10,
-    fontWeight: '800',
-    color: '#059669',
-    letterSpacing: 0.5,
-  },
-  selectedClientMeta: {
-    fontSize: 12,
-    color: 'rgba(18, 18, 18, 0.55)',
-    marginTop: 2,
-  },
-  changeClientBtn: {
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 8,
-    backgroundColor: '#f4f4f6',
-  },
-  changeClientBtnText: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: '#121212',
+    backgroundColor: 'rgba(18, 18, 18, 0.06)',
   },
   searchBoxWrap: {
     width: '100%',
@@ -1103,6 +1177,60 @@ const createStyles = (colors: ThemeColors) =>
     paddingHorizontal: 12,
     minHeight: 44,
     gap: 8,
+    borderWidth: 1.5,
+    borderColor: 'transparent',
+  },
+  clientSearchHighlightBox: {
+    borderColor: colors.accent,
+    backgroundColor: '#FFF5F8',
+  },
+  quickAddModalCard: {
+    width: '90%',
+    maxWidth: 400,
+    backgroundColor: '#ffffff',
+    borderRadius: 20,
+    padding: 20,
+    shadowColor: colors.accent,
+    shadowOffset: { width: 0, height: 8 },
+    shadowOpacity: 0.16,
+    shadowRadius: 18,
+    elevation: 8,
+    borderWidth: 1.5,
+    borderColor: '#F8D2E0',
+  },
+  quickAddModalHeader: {
+    marginBottom: 16,
+  },
+  quickAddModalTitle: {
+    fontSize: 17,
+    fontWeight: '700',
+    color: '#121212',
+  },
+  quickAddModalSub: {
+    fontSize: 12,
+    color: 'rgba(18, 18, 18, 0.55)',
+    marginTop: 2,
+  },
+  quickAddInputGroup: {
+    marginBottom: 14,
+  },
+  quickAddLabel: {
+    fontSize: 10,
+    fontWeight: '700',
+    letterSpacing: 0.8,
+    color: colors.deep,
+    marginBottom: 6,
+    textTransform: 'uppercase',
+  },
+  quickAddInput: {
+    backgroundColor: '#f4f4f6',
+    borderRadius: 12,
+    paddingHorizontal: 14,
+    height: 44,
+    fontSize: 14,
+    color: '#121212',
+    borderWidth: 1,
+    borderColor: 'rgba(18, 18, 18, 0.08)',
   },
   clientSearchTextInput: {
     flex: 1,

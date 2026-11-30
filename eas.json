@@ -18,6 +18,16 @@
         "EXPO_PUBLIC_WS_URL": "http://32.237.40.95:4000"
       }
     },
+    "internal": {
+      "autoIncrement": true,
+      "android": {
+        "buildType": "app-bundle"
+      },
+      "env": {
+        "EXPO_PUBLIC_API_URL": "http://32.237.40.95:4000/api/v1",
+        "EXPO_PUBLIC_WS_URL": "http://32.237.40.95:4000"
+      }
+    },
     "production": {
       "autoIncrement": true,
       "android": {

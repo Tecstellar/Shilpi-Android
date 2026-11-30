@@ -14,6 +14,7 @@ import {
 import Svg, { Circle } from 'react-native-svg';
 import { ThemeColors } from '../theme/colors';
 import { useTheme } from '../theme/ThemeContext';
+import { useToast } from '../context/ToastContext';
 import { ExpenseRecord, fmt } from '../data/prototypeData';
 
 const MoreVerticalIcon = () => (
@@ -68,6 +69,7 @@ export const ExpensesScreen: React.FC<ExpensesScreenProps> = ({
   onDeleteExpense,
 }) => {
   const { colors } = useTheme();
+  const { showToast } = useToast();
   const styles = useMemo(() => createStyles(colors), [colors]);
   const now = new Date();
   const currentYear = now.getFullYear();
@@ -135,18 +137,15 @@ export const ExpensesScreen: React.FC<ExpensesScreenProps> = ({
     const numericAmount = parseFloat(amountText.replace(/,/g, '').trim());
 
     if (!trimmedTitle) {
-      Alert.alert(
-        'Expense Title Required',
-        'Please enter what you spent on (e.g. Airbrush foundation).'
-      );
+      showToast('Please enter what you spent on (e.g. Foundation).', 'warning', 3000, 'Title Required');
       return;
     }
     if (!numericAmount || isNaN(numericAmount) || numericAmount <= 0) {
-      Alert.alert('Valid Amount Required', 'Please enter an expense amount greater than ₹0.');
+      showToast('Please enter an expense amount greater than ₹0.', 'warning', 3000, 'Valid Amount Required');
       return;
     }
     if (!/^\d{4}-\d{2}-\d{2}$/.test(expenseDate.trim())) {
-      Alert.alert('Invalid Date', 'Please use YYYY-MM-DD format (e.g. 2026-11-11).');
+      showToast('Please use YYYY-MM-DD format (e.g. 2026-11-25).', 'warning', 3000, 'Invalid Date');
       return;
     }
 

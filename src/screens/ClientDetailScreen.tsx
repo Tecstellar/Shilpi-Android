@@ -18,9 +18,11 @@ import * as ImagePicker from 'expo-image-picker';
 import * as Haptics from 'expo-haptics';
 import { ThemeColors } from '../theme/colors';
 import { useTheme } from '../theme/ThemeContext';
+import { useToast } from '../context/ToastContext';
 import { Client, Booking, fmt, first, normalizePhoneKey } from '../data/prototypeData';
 import { ClearDueModal } from '../components/ClearDueModal';
 import { PhotoPickerModal } from '../components/PhotoPickerModal';
+import { ShilpiEditVectorIcon } from '../components/ShilpiEditVectorIcon';
 import {
   openWhatsAppDirect,
   getPaymentReminderMessage,
@@ -139,6 +141,7 @@ export const ClientDetailScreen: React.FC<ClientDetailScreenProps> = ({
   onRecordPayment,
 }) => {
   const { colors } = useTheme();
+  const { showToast } = useToast();
   const styles = useMemo(() => createStyles(colors), [colors]);
   const [menuOpen, setMenuOpen] = useState(false);
   const [editModalOpen, setEditModalOpen] = useState(false);
@@ -294,25 +297,19 @@ export const ClientDetailScreen: React.FC<ClientDetailScreenProps> = ({
   const handleSaveEdit = async () => {
     const cleanName = editName.trim();
     if (!cleanName) {
-      Alert.alert('Name Required', 'Please enter the client name.');
+      showToast('Please enter the client name.', 'warning', 3000, 'Name Required');
       return;
     }
     const phoneKey = normalizePhoneKey(editPhone);
     if (!phoneKey || phoneKey.length < 10) {
-      Alert.alert(
-        'Mobile Number Required',
-        'A valid 10-digit mobile number is required for every client.'
-      );
+      showToast('A valid 10-digit mobile number is required for every client.', 'warning', 3000, 'Mobile Number Required');
       return;
     }
     const duplicate = allClients.find(
       (c) => String(c.id) !== String(client.id) && normalizePhoneKey(c.phone) === phoneKey
     );
     if (duplicate) {
-      Alert.alert(
-        'Duplicate Mobile Number',
-        `This client was already registered in the name of "${duplicate.name}".`
-      );
+      showToast(`This client is already registered as "${duplicate.name}".`, 'warning', 3500, 'Duplicate Mobile Number');
       return;
     }
 
@@ -464,20 +461,19 @@ export const ClientDetailScreen: React.FC<ClientDetailScreenProps> = ({
         </View>
       </View>
 
-      {/* 3c. Compact Due Banner (Only shown if customer has an outstanding due) */}
+      {/* 3c. Compact Due Banner (Minimalist UI matching Booking History) */}
       {totalDue > 0 ? (
         <View style={styles.compactDueCard}>
           <View style={styles.compactDueLeft}>
-            <View style={styles.compactDueDot} />
-            <View style={styles.compactDueInfo}>
-              <Text style={styles.compactDueLabel}>PENDING DUE</Text>
-              <Text style={styles.compactDueAmount}>{fmt(totalDue)}</Text>
-            </View>
+            <Text style={styles.compactDueLabel}>PENDING DUE</Text>
+            <Text style={styles.compactDueAmount} numberOfLines={1}>
+              {fmt(totalDue)}
+            </Text>
           </View>
 
           <View style={styles.compactDueActionsRow}>
             <TouchableOpacity
-              style={styles.compactRemindDueBtn}
+              style={styles.compactWhatsAppIconBtn}
               onPress={() => {
                 const dueMsg = getPaymentReminderMessage({
                   clientName: client.name,
@@ -487,11 +483,11 @@ export const ClientDetailScreen: React.FC<ClientDetailScreenProps> = ({
                 });
                 openWhatsAppDirect(client.phone, dueMsg);
               }}
-              activeOpacity={0.8}
+              activeOpacity={0.75}
               accessibilityLabel={`Send due reminder to ${client.name} on WhatsApp`}
+              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
             >
-              <ChatVectorIcon color="#ffffff" size={13} />
-              <Text style={styles.compactRemindDueBtnText}>Remind</Text>
+              <ChatVectorIcon color="#25D366" size={16} />
             </TouchableOpacity>
 
             {onRecordPayment && (
@@ -503,7 +499,7 @@ export const ClientDetailScreen: React.FC<ClientDetailScreenProps> = ({
                     setClearDueModalOpen(true);
                   }
                 }}
-                activeOpacity={0.85}
+                activeOpacity={0.8}
                 accessibilityLabel={`Clear due amount ${fmt(totalDue)}`}
               >
                 <Text style={styles.compactClearDueBtnText}>Clear Due</Text>
@@ -627,7 +623,7 @@ export const ClientDetailScreen: React.FC<ClientDetailScreenProps> = ({
 
             <TouchableOpacity style={styles.menuOption} onPress={openEditSheet} activeOpacity={0.8}>
               <View style={styles.menuIconWrap}>
-                <PremiumSparkleIcon />
+                <ShilpiEditVectorIcon color="#121212" size={17} />
               </View>
               <View style={styles.menuTextCol}>
                 <Text style={styles.menuOptionTitle}>Edit Client Details</Text>
@@ -1012,93 +1008,63 @@ const createStyles = (colors: ThemeColors) =>
   compactDueCard: {
     marginHorizontal: 16,
     marginTop: 12,
-    backgroundColor: '#fff1f2',
+    backgroundColor: '#ffffff',
     borderRadius: 14,
-    paddingVertical: 10,
-    paddingHorizontal: 14,
+    paddingVertical: 12,
+    paddingHorizontal: 16,
     borderWidth: 1,
-    borderColor: 'rgba(239, 68, 68, 0.25)',
+    borderColor: 'rgba(18, 18, 18, 0.08)',
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    shadowColor: '#ef4444',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.08,
-    shadowRadius: 3,
-    elevation: 1,
   },
   compactDueLeft: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
     flex: 1,
-  },
-  compactDueDot: {
-    width: 8,
-    height: 8,
-    borderRadius: 4,
-    backgroundColor: '#ef4444',
-  },
-  compactDueInfo: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
+    paddingRight: 12,
   },
   compactDueLabel: {
-    fontSize: 10,
-    fontWeight: '800',
-    color: '#dc2626',
+    fontSize: 9.5,
+    fontWeight: '700',
+    color: 'rgba(18, 18, 18, 0.45)',
     letterSpacing: 0.8,
+    textTransform: 'uppercase',
   },
   compactDueAmount: {
-    fontSize: 16,
-    fontWeight: '800',
-    color: '#b91c1c',
-    letterSpacing: 0.2,
+    fontSize: 15,
+    fontWeight: '700',
+    color: '#121212',
+    marginTop: 2,
   },
   compactDueActionsRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
+    gap: 10,
   },
-  compactRemindDueBtn: {
-    backgroundColor: '#25D366',
-    paddingVertical: 7,
-    paddingHorizontal: 11,
-    borderRadius: 20,
-    flexDirection: 'row',
+  compactWhatsAppIconBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: '#f0fdf4',
+    borderWidth: 1,
+    borderColor: 'rgba(37, 211, 102, 0.28)',
     alignItems: 'center',
-    gap: 5,
-    shadowColor: '#25D366',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.2,
-    shadowRadius: 2,
-    elevation: 2,
+    justifyContent: 'center',
   },
-  compactRemindDueBtnText: {
-    color: '#ffffff',
+  compactClearDueBtn: {
+    paddingVertical: 7,
+    paddingHorizontal: 14,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: colors.accent,
+    backgroundColor: '#ffffff',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  compactClearDueBtnText: {
+    color: colors.accent,
     fontSize: 11,
     fontWeight: '700',
     letterSpacing: 0.3,
-  },
-  compactClearDueBtn: {
-    backgroundColor: '#121212',
-    paddingVertical: 7,
-    paddingHorizontal: 14,
-    borderRadius: 20,
-    alignItems: 'center',
-    justifyContent: 'center',
-    shadowColor: '#000000',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.15,
-    shadowRadius: 2,
-    elevation: 2,
-  },
-  compactClearDueBtnText: {
-    color: '#ffffff',
-    fontSize: 11,
-    fontWeight: '700',
-    letterSpacing: 0.4,
   },
   historyPayBtn: {
     paddingVertical: 3,

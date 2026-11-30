@@ -24,6 +24,8 @@ import { ThemeColors } from '../theme/colors';
 import { useTheme } from '../theme/ThemeContext';
 import { apiClient } from '../services/apiClient';
 import { PhotoPickerModal } from '../components/PhotoPickerModal';
+import { Booking } from '../data/prototypeData';
+import { ShilpiEditVectorIcon } from '../components/ShilpiEditVectorIcon';
 
 // ----------------- Bespoke SVG Icons ----------------- //
 
@@ -159,6 +161,7 @@ interface GalleryScreenProps {
   studioName?: string;
   artistName?: string;
   studioLogo?: string;
+  bookings?: Booking[];
   onGoBack: () => void;
 }
 
@@ -186,6 +189,7 @@ export const GalleryScreen: React.FC<GalleryScreenProps> = ({
   studioName = 'Shilpi Studio',
   artistName = 'Artist',
   studioLogo,
+  bookings,
 }) => {
   const { colors } = useTheme();
   const styles = useMemo(() => createStyles(colors), [colors]);
@@ -199,6 +203,52 @@ export const GalleryScreen: React.FC<GalleryScreenProps> = ({
 
   const [looks, setLooks] = useState<GalleryLook[]>([]);
   const [streaks, setStreaks] = useState<StudioStreaks>(DEFAULT_STREAKS);
+
+  const localCompletedOrders = useMemo(() => {
+    if (!bookings || bookings.length === 0) return 0;
+    return bookings.filter((b) => b.status === 'Completed' || b.status === 'Closed').length;
+  }, [bookings]);
+
+  const effectiveCompletedOrders = Math.max(streaks.completedOrders, localCompletedOrders);
+
+  const { dynamicTierName, dynamicNextTarget, dynamicProgressPercent } = useMemo(() => {
+    let tier = 'New Studio';
+    let prev = 0;
+    let next = 1;
+    if (effectiveCompletedOrders >= 25) {
+      tier = 'Shilpi Master';
+      prev = 25;
+      next = 25;
+    } else if (effectiveCompletedOrders >= 10) {
+      tier = 'Studio Star';
+      prev = 10;
+      next = 25;
+    } else if (effectiveCompletedOrders >= 5) {
+      tier = 'Pro Artist';
+      prev = 5;
+      next = 10;
+    } else if (effectiveCompletedOrders >= 1) {
+      tier = 'Rising Artist';
+      prev = 1;
+      next = 5;
+    }
+
+    const pct =
+      effectiveCompletedOrders >= 25
+        ? 100
+        : Math.min(
+            100,
+            Math.round(
+              ((effectiveCompletedOrders - prev) / Math.max(1, next - prev)) * 100
+            )
+          );
+
+    return {
+      dynamicTierName: tier,
+      dynamicNextTarget: next,
+      dynamicProgressPercent: pct,
+    };
+  }, [effectiveCompletedOrders]);
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
 
@@ -590,16 +640,16 @@ export const GalleryScreen: React.FC<GalleryScreenProps> = ({
           <View style={styles.streakTopRow}>
             <View style={styles.streakTierPill}>
               <StreakFlameIcon color={colors.accent} size={14} />
-              <Text style={styles.streakTierText}>SHILPI STREAK · {streaks.tierName.toUpperCase()}</Text>
+              <Text style={styles.streakTierText}>SHILPI STREAK · {dynamicTierName.toUpperCase()}</Text>
             </View>
             <Text style={styles.streakTargetText}>
-              {streaks.completedOrders}/{streaks.nextTarget} Orders
+              {effectiveCompletedOrders}/{dynamicNextTarget} Orders
             </Text>
           </View>
 
           <View style={styles.streakStatsRow}>
             <View style={styles.streakStatBox}>
-              <Text style={styles.streakStatNum}>{streaks.completedOrders}</Text>
+              <Text style={styles.streakStatNum}>{effectiveCompletedOrders}</Text>
               <Text style={styles.streakStatLabel}>Completed Orders</Text>
             </View>
             <View style={styles.streakStatDivider} />
@@ -615,7 +665,7 @@ export const GalleryScreen: React.FC<GalleryScreenProps> = ({
           </View>
 
           <View style={styles.progressTrack}>
-            <View style={[styles.progressFill, { width: `${Math.max(6, streaks.progressPercent)}%` }]} />
+            <View style={[styles.progressFill, { width: `${Math.max(6, dynamicProgressPercent)}%` }]} />
           </View>
         </View>
 
@@ -884,73 +934,81 @@ export const GalleryScreen: React.FC<GalleryScreenProps> = ({
         <KeyboardAvoidingView
           style={styles.modalBackdrop}
           behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+          keyboardVerticalOffset={Platform.OS === 'ios' ? 24 : 0}
         >
-          <View style={styles.modalSheet}>
-            <Text style={styles.modalKicker}>{editingLookId ? 'EDIT PORTFOLIO LOOK' : 'NEW PORTFOLIO LOOK'}</Text>
-            <Text style={styles.modalTitle}>
-              {editingLookId ? 'Update look details' : 'Create a look card'}
-            </Text>
+          <View style={[styles.modalSheet, { maxHeight: '88%' }]}>
+            <ScrollView
+              contentContainerStyle={{ paddingBottom: 24 }}
+              keyboardShouldPersistTaps="handled"
+              showsVerticalScrollIndicator={false}
+              bounces={false}
+            >
+              <Text style={styles.modalKicker}>{editingLookId ? 'EDIT PORTFOLIO LOOK' : 'NEW PORTFOLIO LOOK'}</Text>
+              <Text style={styles.modalTitle}>
+                {editingLookId ? 'Update look details' : 'Create a look card'}
+              </Text>
 
-            <Text style={styles.inputLabel}>LOOK / CLIENT TITLE *</Text>
-            <TextInput
-              style={styles.modalInput}
-              placeholder="e.g. Priya Menon — Bridal Makeup"
-              placeholderTextColor="rgba(18,18,18,0.35)"
-              value={formTitle}
-              onChangeText={setFormTitle}
-            />
+              <Text style={styles.inputLabel}>LOOK / CLIENT TITLE *</Text>
+              <TextInput
+                style={styles.modalInput}
+                placeholder="e.g. Priya Menon — Bridal Makeup"
+                placeholderTextColor="rgba(18,18,18,0.35)"
+                value={formTitle}
+                onChangeText={setFormTitle}
+              />
 
-            <Text style={styles.inputLabel}>PLACE / VENUE</Text>
-            <TextInput
-              style={styles.modalInput}
-              placeholder="e.g. Coimbatore"
-              placeholderTextColor="rgba(18,18,18,0.35)"
-              value={formPlace}
-              onChangeText={setFormPlace}
-            />
+              <Text style={styles.inputLabel}>PLACE / VENUE</Text>
+              <TextInput
+                style={styles.modalInput}
+                placeholder="e.g. Coimbatore"
+                placeholderTextColor="rgba(18,18,18,0.35)"
+                value={formPlace}
+                onChangeText={setFormPlace}
+              />
 
-            <Text style={styles.inputLabel}>INSTAGRAM TAG (@HANDLE)</Text>
-            <TextInput
-              style={styles.modalInput}
-              placeholder="e.g. @priya_weddings"
-              placeholderTextColor="rgba(18,18,18,0.35)"
-              autoCapitalize="none"
-              value={formInstaTag}
-              onChangeText={setFormInstaTag}
-            />
+              <Text style={styles.inputLabel}>INSTAGRAM TAG (@HANDLE)</Text>
+              <TextInput
+                style={styles.modalInput}
+                placeholder="e.g. @priya_weddings"
+                placeholderTextColor="rgba(18,18,18,0.35)"
+                autoCapitalize="none"
+                value={formInstaTag}
+                onChangeText={setFormInstaTag}
+              />
 
-            <Text style={styles.inputLabel}>STORY / CAPTION</Text>
-            <TextInput
-              style={[styles.modalInput, styles.modalTextarea]}
-              multiline
-              placeholder="Completed a look with Shilpi — client finished look & details..."
-              placeholderTextColor="rgba(18,18,18,0.35)"
-              value={formCaption}
-              onChangeText={setFormCaption}
-            />
+              <Text style={styles.inputLabel}>STORY / CAPTION</Text>
+              <TextInput
+                style={[styles.modalInput, styles.modalTextarea]}
+                multiline
+                placeholder="Completed a look with Shilpi — client finished look & details..."
+                placeholderTextColor="rgba(18,18,18,0.35)"
+                value={formCaption}
+                onChangeText={setFormCaption}
+              />
 
-            <View style={styles.modalBtnRow}>
-              <TouchableOpacity
-                style={styles.modalCancelBtn}
-                onPress={() => setEditModalVisible(false)}
-                disabled={isSaving}
-              >
-                <Text style={styles.modalCancelText}>Cancel</Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                style={styles.modalSaveBtn}
-                onPress={handleSaveLookMetadata}
-                disabled={isSaving}
-              >
-                {isSaving ? (
-                  <ActivityIndicator color="#ffffff" size="small" />
-                ) : (
-                  <Text style={styles.modalSaveText}>
-                    {editingLookId ? 'SAVE CHANGES' : 'CREATE LOOK CARD'}
-                  </Text>
-                )}
-              </TouchableOpacity>
-            </View>
+              <View style={styles.modalBtnRow}>
+                <TouchableOpacity
+                  style={styles.modalCancelBtn}
+                  onPress={() => setEditModalVisible(false)}
+                  disabled={isSaving}
+                >
+                  <Text style={styles.modalCancelText}>Cancel</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={styles.modalSaveBtn}
+                  onPress={handleSaveLookMetadata}
+                  disabled={isSaving}
+                >
+                  {isSaving ? (
+                    <ActivityIndicator color="#ffffff" size="small" />
+                  ) : (
+                    <Text style={styles.modalSaveText}>
+                      {editingLookId ? 'SAVE CHANGES' : 'CREATE LOOK CARD'}
+                    </Text>
+                  )}
+                </TouchableOpacity>
+              </View>
+            </ScrollView>
           </View>
         </KeyboardAvoidingView>
       </Modal>
@@ -1079,11 +1137,11 @@ export const GalleryScreen: React.FC<GalleryScreenProps> = ({
                         <Text style={styles.posterLookTitle} numberOfLines={1}>
                           {shareModalLook.title}
                         </Text>
-                        {streaks.completedOrders > 0 && (
+                        {effectiveCompletedOrders > 0 && (
                           <View style={styles.posterStreakPill}>
                             <StreakFlameIcon color={colors.accent} size={10} />
                             <Text style={styles.posterStreakText}>
-                              {streaks.completedOrders} Orders · {streaks.tierName}
+                              {effectiveCompletedOrders} Orders · {dynamicTierName}
                             </Text>
                           </View>
                         )}
@@ -1193,7 +1251,7 @@ export const GalleryScreen: React.FC<GalleryScreenProps> = ({
                 if (target) openEditLookModal(target);
               }}
             >
-              <PremiumSparkleIcon color="#121212" size={16} />
+              <ShilpiEditVectorIcon color="#121212" size={16} />
               <Text style={styles.menuSheetRowText}>Edit Look Details</Text>
             </TouchableOpacity>
 

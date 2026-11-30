@@ -114,7 +114,6 @@ export const ClientsScreen: React.FC<ClientsScreenProps> = ({
   const styles = useMemo(() => createStyles(colors), [colors]);
   const [searchQuery, setSearchQuery] = useState('');
   const [filterMode, setFilterMode] = useState<'active' | 'vip' | 'inactive'>('active');
-  const [showAllWhenEmpty, setShowAllWhenEmpty] = useState(false);
 
   const activeClients = clients.filter((c) => c.isActive !== false);
   const inactiveClients = clients.filter((c) => c.isActive === false);
@@ -203,41 +202,8 @@ export const ClientsScreen: React.FC<ClientsScreenProps> = ({
         contentContainerStyle={styles.listContent}
         showsVerticalScrollIndicator={false}
       >
-        {searchQuery.trim().length === 0 && !showAllWhenEmpty ? (
-          <View style={styles.searchGuideWrap}>
-            <View style={styles.searchGuideIconCircle}>
-              <SearchVectorIcon color={colors.accent} size={30} />
-            </View>
-            <Text style={styles.searchGuideTitle}>Search Client Directory</Text>
-            <Text style={styles.searchGuideSub}>
-              Type any character to find clients by name or phone number.
-            </Text>
-            <TouchableOpacity
-              style={styles.browseAllBtn}
-              onPress={() => setShowAllWhenEmpty(true)}
-              activeOpacity={0.8}
-            >
-              <Text style={styles.browseAllBtnText}>
-                View All Clients ({filtered.length})
-              </Text>
-            </TouchableOpacity>
-          </View>
-        ) : filtered.length > 0 ? (
-          <>
-            {showAllWhenEmpty && searchQuery.trim().length === 0 && (
-              <View style={styles.allClientsHeaderBar}>
-                <Text style={styles.allClientsCountText}>
-                  Showing all {filtered.length} {filterMode} clients
-                </Text>
-                <TouchableOpacity
-                  onPress={() => setShowAllWhenEmpty(false)}
-                  hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
-                >
-                  <Text style={styles.hideAllText}>Hide</Text>
-                </TouchableOpacity>
-              </View>
-            )}
-            {filtered.map((c, index) => {
+        {filtered.length > 0 ? (
+          filtered.map((c, index) => {
             const initial = c.name.charAt(0);
             const isAccentChip = index % 2 === 0;
 
@@ -315,8 +281,7 @@ export const ClientsScreen: React.FC<ClientsScreenProps> = ({
                 )}
               </TouchableOpacity>
             );
-          })}
-          </>
+          })
         ) : (
           <View style={styles.emptyContainer}>
             <View style={styles.emptyIconCircle}>

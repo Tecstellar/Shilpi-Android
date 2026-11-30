@@ -31,6 +31,8 @@ import Svg, {
 } from 'react-native-svg';
 import MapView, { Marker, PROVIDER_GOOGLE } from 'react-native-maps';
 import { apiClient } from '../services/apiClient';
+import { useToast } from '../context/ToastContext';
+import { openWhatsAppDirect } from '../utils/whatsappHelper';
 
 const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get('window');
 const CARD_WIDTH = SCREEN_WIDTH - 36;
@@ -189,6 +191,7 @@ interface NearestBeauticiansScreenProps {
 
 export const NearestBeauticiansScreen: React.FC<NearestBeauticiansScreenProps> = ({ onGoBack }) => {
   const insets = useSafeAreaInsets();
+  const { showToast } = useToast();
 
   // Mode: 'map' (default interactive Google map) | 'list' (clean luxury list)
   const [viewMode, setViewMode] = useState<'map' | 'list'>('map');
@@ -280,11 +283,7 @@ export const NearestBeauticiansScreen: React.FC<NearestBeauticiansScreenProps> =
       if (status !== 'granted') {
         setIsDetectingGps(false);
         if (!isAutoOnMount) {
-          Alert.alert(
-            'Location Access Needed',
-            'Please allow location permission in device settings or enter your 6-digit PIN code.',
-            [{ text: 'OK' }]
-          );
+          showToast('Please enter your 6-digit PIN code or allow location permission.', 'warning');
         }
         setUserCity('Select Location');
         setUserAddress('Location permission required');
@@ -389,7 +388,7 @@ export const NearestBeauticiansScreen: React.FC<NearestBeauticiansScreenProps> =
     } catch (e) {
       console.warn('GPS detection notice:', e);
       if (!isAutoOnMount) {
-        Alert.alert('GPS Notice', 'Could not retrieve precise GPS. You can enter your 6-digit PIN code.');
+        showToast('Could not retrieve precise GPS. You can enter your 6-digit PIN code.', 'info');
       }
       setUserCity('Select Location');
       setUserAddress('Enter PIN to discover artists');
@@ -411,7 +410,7 @@ export const NearestBeauticiansScreen: React.FC<NearestBeauticiansScreenProps> =
   const handleSubmitPincode = (pin: string) => {
     const clean = pin.trim().replace(/\D/g, '');
     if (clean.length !== 6) {
-      Alert.alert('Invalid PIN Code', 'Please enter a valid 6-digit PIN code.');
+      showToast('Please enter a valid 6-digit PIN code.', 'warning');
       return;
     }
 
@@ -696,8 +695,8 @@ export const NearestBeauticiansScreen: React.FC<NearestBeauticiansScreenProps> =
                           <TouchableOpacity
                             style={styles.waActionBtn}
                             onPress={() => {
-                              const msg = encodeURIComponent(`Hi ${studio.ownerName}, I found ${studio.businessName} on Shilpi.`);
-                              Linking.openURL(`whatsapp://send?phone=${studio.phone}&text=${msg}`);
+                              const msg = `Hi ${studio.ownerName}, I found ${studio.businessName} on Shilpi.`;
+                              openWhatsAppDirect(studio.phone, msg);
                             }}
                           >
                             <WhatsAppVector color="#ffffff" size={13} />
@@ -845,8 +844,8 @@ export const NearestBeauticiansScreen: React.FC<NearestBeauticiansScreenProps> =
                     <TouchableOpacity
                       style={styles.btnSmallWa}
                       onPress={() => {
-                        const msg = encodeURIComponent(`Hi ${studio.ownerName}, I found ${studio.businessName} on Shilpi.`);
-                        Linking.openURL(`whatsapp://send?phone=${studio.phone}&text=${msg}`);
+                        const msg = `Hi ${studio.ownerName}, I found ${studio.businessName} on Shilpi.`;
+                        openWhatsAppDirect(studio.phone, msg);
                       }}
                     >
                       <WhatsAppVector color="#ffffff" size={13} />
@@ -1044,8 +1043,8 @@ export const NearestBeauticiansScreen: React.FC<NearestBeauticiansScreenProps> =
                 style={styles.detailWaBtn}
                 onPress={() => {
                   if (selectedStudio) {
-                    const msg = encodeURIComponent(`Hi ${selectedStudio.ownerName}, I found ${selectedStudio.businessName} on Shilpi.`);
-                    Linking.openURL(`whatsapp://send?phone=${selectedStudio.phone}&text=${msg}`);
+                    const msg = `Hi ${selectedStudio.ownerName}, I found ${selectedStudio.businessName} on Shilpi.`;
+                    openWhatsAppDirect(selectedStudio.phone, msg);
                   }
                 }}
               >

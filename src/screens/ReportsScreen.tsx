@@ -27,6 +27,7 @@ import {
   openWhatsAppDirect,
   getPaymentReminderMessage,
 } from '../utils/whatsappHelper';
+import { useToast } from '../context/ToastContext';
 
 interface ReportsScreenProps {
   bookings?: Booking[];
@@ -187,6 +188,7 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
 }) => {
   const insets = useSafeAreaInsets();
   const { colors } = useTheme();
+  const { showToast } = useToast();
   const styles = useMemo(() => createStyles(colors), [colors]);
 
   const now = new Date();
@@ -899,14 +901,14 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
           });
         } catch (shareErr) {
           console.warn('Excel share error or dismiss:', shareErr);
-          Alert.alert('Report Ready', `Spreadsheet created as ${fileName}`);
+          showToast(`Spreadsheet created as ${fileName}`, 'success', 3200, 'REPORT READY');
         }
       } else {
-        Alert.alert('Report Ready', `Saved spreadsheet to ${fileName}`);
+        showToast(`Saved spreadsheet to ${fileName}`, 'success', 3200, 'REPORT READY');
       }
     } catch (error) {
       console.error('Error generating Excel export:', error);
-      Alert.alert('Export Notice', 'Could not generate Excel spreadsheet. Please try again.');
+      showToast('Could not generate Excel spreadsheet. Please try again.', 'error', 3200, 'EXPORT FAILED');
     } finally {
       setIsExportingExcel(false);
     }
@@ -991,7 +993,7 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
       }
     } catch (error) {
       console.error('Error generating PDF:', error);
-      Alert.alert('Report Notice', 'Could not generate PDF report. Please try again.');
+      showToast('Could not generate PDF report. Please try again.', 'error', 3200, 'EXPORT FAILED');
     } finally {
       setIsExportingPdf(false);
     }
@@ -1010,7 +1012,7 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
     });
 
     if (unpaid.length === 0) {
-      Alert.alert('No Dues', 'All client balances are settled for this month.');
+      showToast('All client balances are settled for this month.', 'info', 3200, 'NO DUES PENDING');
       return;
     }
 
@@ -1418,9 +1420,15 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
               <View style={styles.dayWiseTableCard}>
                 {/* Table Header Row */}
                 <View style={styles.dayWiseTableHeaderRow}>
-                  <Text style={[styles.dayWiseTableColHeader, styles.colName]}>NAME</Text>
-                  <Text style={[styles.dayWiseTableColHeader, styles.colDate]}>DATE</Text>
-                  <Text style={[styles.dayWiseTableColHeader, styles.colAmount]}>AMOUNT</Text>
+                  <Text style={[styles.dayWiseTableColHeader, styles.colName]} numberOfLines={1} adjustsFontSizeToFit>
+                    NAME
+                  </Text>
+                  <Text style={[styles.dayWiseTableColHeader, styles.colDate]} numberOfLines={1} adjustsFontSizeToFit>
+                    DATE
+                  </Text>
+                  <Text style={[styles.dayWiseTableColHeader, styles.colAmount]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75}>
+                    AMOUNT
+                  </Text>
                 </View>
 
                 {/* Table Body */}
@@ -1453,11 +1461,13 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
                         </View>
 
                         <View style={styles.colDateCell}>
-                          <Text style={styles.tableDateText}>{dateStr}</Text>
+                          <Text style={styles.tableDateText} numberOfLines={1} adjustsFontSizeToFit>{dateStr}</Text>
                         </View>
 
                         <View style={styles.colAmountCell}>
-                          <Text style={styles.tableAmountText}>{fmt(amountVal)}</Text>
+                          <Text style={styles.tableAmountText} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75}>
+                            {fmt(amountVal)}
+                          </Text>
                         </View>
                       </View>
                     );
@@ -1468,13 +1478,19 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
                 {tableBookings.length > 0 && (
                   <View style={styles.dayWiseTableFooterRow}>
                     <View style={styles.colNameCell}>
-                      <Text style={styles.tableFooterLabel}>TOTAL ({tableBookings.length} {tableBookings.length === 1 ? 'BILL' : 'BILLS'})</Text>
+                      <Text style={styles.tableFooterLabel} numberOfLines={1} adjustsFontSizeToFit>
+                        TOTAL ({tableBookings.length} {tableBookings.length === 1 ? 'BILL' : 'BILLS'})
+                      </Text>
                     </View>
                     <View style={styles.colDateCell}>
-                      <Text style={styles.tableFooterSub}>{selectedMonthLong.slice(0, 3)}</Text>
+                      <Text style={styles.tableFooterSub} numberOfLines={1} adjustsFontSizeToFit>
+                        {selectedMonthLong.slice(0, 3)}
+                      </Text>
                     </View>
                     <View style={styles.colAmountCell}>
-                      <Text style={styles.tableFooterAmount}>{fmt(monthData.totalSales)}</Text>
+                      <Text style={styles.tableFooterAmount} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75}>
+                        {fmt(monthData.totalSales)}
+                      </Text>
                     </View>
                   </View>
                 )}
@@ -2251,31 +2267,31 @@ const createStyles = (colors: ThemeColors) =>
       flexDirection: 'row',
       alignItems: 'center',
       backgroundColor: '#121212',
-      paddingVertical: 11,
-      paddingHorizontal: 14,
+      paddingVertical: 10,
+      paddingHorizontal: 12,
     },
     dayWiseTableColHeader: {
-      fontSize: 10,
+      fontSize: 10.5,
       fontWeight: '800',
-      letterSpacing: 1,
+      letterSpacing: 0.5,
       color: '#ffffff',
     },
     colName: {
-      flex: 2,
+      flex: 2.1,
     },
     colDate: {
-      flex: 1,
+      flex: 1.1,
       textAlign: 'center',
     },
     colAmount: {
-      flex: 1.2,
+      flex: 1.5,
       textAlign: 'right',
     },
     dayWiseTableRow: {
       flexDirection: 'row',
       alignItems: 'center',
       paddingVertical: 12,
-      paddingHorizontal: 14,
+      paddingHorizontal: 12,
       borderBottomWidth: 1,
       borderBottomColor: 'rgba(18, 18, 18, 0.05)',
       backgroundColor: '#ffffff',
@@ -2287,16 +2303,18 @@ const createStyles = (colors: ThemeColors) =>
       borderBottomWidth: 0,
     },
     colNameCell: {
-      flex: 2,
+      flex: 2.1,
       paddingRight: 6,
     },
     colDateCell: {
-      flex: 1,
+      flex: 1.1,
       alignItems: 'center',
+      justifyContent: 'center',
     },
     colAmountCell: {
-      flex: 1.2,
+      flex: 1.5,
       alignItems: 'flex-end',
+      justifyContent: 'center',
     },
     tableClientName: {
       fontSize: 13,
@@ -2309,11 +2327,11 @@ const createStyles = (colors: ThemeColors) =>
       marginTop: 2,
     },
     tableDateText: {
-      fontSize: 11.5,
+      fontSize: 11,
       fontWeight: '600',
       color: '#475569',
       backgroundColor: 'rgba(18, 18, 18, 0.04)',
-      paddingHorizontal: 8,
+      paddingHorizontal: 7,
       paddingVertical: 3,
       borderRadius: 6,
     },
@@ -2322,6 +2340,7 @@ const createStyles = (colors: ThemeColors) =>
       fontWeight: '800',
       color: '#121212',
       fontVariant: ['tabular-nums'],
+      textAlign: 'right',
     },
     tableEmptyRow: {
       paddingVertical: 24,
@@ -2339,14 +2358,14 @@ const createStyles = (colors: ThemeColors) =>
       alignItems: 'center',
       backgroundColor: '#f1f1f4',
       paddingVertical: 11,
-      paddingHorizontal: 14,
+      paddingHorizontal: 12,
       borderTopWidth: 1.5,
       borderTopColor: 'rgba(18, 18, 18, 0.1)',
     },
     tableFooterLabel: {
       fontSize: 10,
       fontWeight: '800',
-      letterSpacing: 0.8,
+      letterSpacing: 0.6,
       color: '#121212',
     },
     tableFooterSub: {
@@ -2359,6 +2378,7 @@ const createStyles = (colors: ThemeColors) =>
       fontWeight: '900',
       color: '#121212',
       fontVariant: ['tabular-nums'],
+      textAlign: 'right',
     },
 
     // SUMMARY (One 2026 container with arrow on right, no 'collapse' text)
