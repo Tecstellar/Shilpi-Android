@@ -518,8 +518,8 @@ export const ClearDueModal: React.FC<ClearDueModalProps> = ({
                 </View>
               </View>
 
-              {/* Luxury Black & Pink Payment Method Dropdown */}
-              <Text style={[styles.sectionLabel, { marginBottom: 10 }]}>PAYMENT METHOD</Text>
+              {/* Compact Black & Pink Payment Method Dropdown */}
+              <Text style={[styles.sectionLabel, { marginBottom: 8 }]}>PAYMENT METHOD</Text>
 
               <TouchableOpacity
                 activeOpacity={0.88}
@@ -543,44 +543,28 @@ export const ClearDueModal: React.FC<ClearDueModalProps> = ({
               >
                 <View style={styles.upiSpotlightTop}>
                   <View style={[styles.upiIconCircle, { backgroundColor: '#e8276b' }]}>
-                    <activeModeObj.Icon color="#ffffff" size={19} />
+                    <activeModeObj.Icon color="#ffffff" size={15} />
                   </View>
 
-                  <View style={{ flex: 1 }}>
-                    <View style={styles.upiTitleRow}>
-                      <Text style={styles.upiSpotlightTitle}>{activeModeObj.label}</Text>
-                      {activeModeObj.badge ? (
-                        <View style={styles.instantTag}>
-                          <Text style={styles.instantTagText}>{activeModeObj.badge}</Text>
-                        </View>
-                      ) : null}
-                    </View>
-                    <Text style={styles.upiSpotlightSub}>{activeModeObj.sublabel}</Text>
+                  <View style={styles.upiTitleRow}>
+                    <Text
+                      style={styles.upiSpotlightTitle}
+                      numberOfLines={1}
+                      adjustsFontSizeToFit
+                    >
+                      {activeModeObj.label}
+                    </Text>
+                    {activeModeObj.badge ? (
+                      <View style={styles.instantTag}>
+                        <Text style={styles.instantTagText}>{activeModeObj.badge}</Text>
+                      </View>
+                    ) : null}
                   </View>
 
                   <View style={styles.dropdownChevronBadge}>
-                    <ChevronDownIcon color="#fda4cf" size={16} open={dropdownOpen} />
+                    <ChevronDownIcon color="#fda4cf" size={14} open={dropdownOpen} />
                   </View>
                 </View>
-
-                {activeModeObj.id === 'upi' && (
-                  <View style={styles.upiBrandRow}>
-                    <View style={styles.upiBrandPill}>
-                      <Text style={[styles.upiBrandDot, { color: '#4285F4' }]}>●</Text>
-                      <Text style={styles.upiBrandText}>GPay</Text>
-                    </View>
-
-                    <View style={styles.upiBrandPill}>
-                      <Text style={[styles.upiBrandDot, { color: '#8b5cf6' }]}>●</Text>
-                      <Text style={styles.upiBrandText}>PhonePe</Text>
-                    </View>
-
-                    <View style={styles.upiBrandPill}>
-                      <Text style={[styles.upiBrandDot, { color: '#ff4d8d' }]}>●</Text>
-                      <Text style={styles.upiBrandText}>Paytm / BHIM</Text>
-                    </View>
-                  </View>
-                )}
               </TouchableOpacity>
 
               {dropdownOpen && (
@@ -610,26 +594,24 @@ export const ClearDueModal: React.FC<ClearDueModalProps> = ({
                             isSelected && { backgroundColor: '#e8276b' },
                           ]}
                         >
-                          <mode.Icon color={isSelected ? '#ffffff' : '#ff4d8d'} size={16} />
+                          <mode.Icon color={isSelected ? '#ffffff' : '#ff4d8d'} size={14} />
                         </View>
 
-                        <View style={{ flex: 1 }}>
-                          <View style={styles.upiTitleRow}>
-                            <Text
-                              style={[
-                                styles.dropdownRowTitle,
-                                isSelected && { color: '#ff85b3', fontWeight: '800' },
-                              ]}
-                            >
-                              {mode.label}
-                            </Text>
-                            {mode.badge ? (
-                              <View style={styles.instantTag}>
-                                <Text style={styles.instantTagText}>{mode.badge}</Text>
-                              </View>
-                            ) : null}
-                          </View>
-                          <Text style={styles.dropdownRowSub}>{mode.sublabel}</Text>
+                        <View style={styles.upiTitleRow}>
+                          <Text
+                            style={[
+                              styles.dropdownRowTitle,
+                              isSelected && { color: '#ff85b3', fontWeight: '800' },
+                            ]}
+                            numberOfLines={1}
+                          >
+                            {mode.label}
+                          </Text>
+                          {mode.badge ? (
+                            <View style={styles.instantTag}>
+                              <Text style={styles.instantTagText}>{mode.badge}</Text>
+                            </View>
+                          ) : null}
                         </View>
 
                         <View
@@ -641,7 +623,7 @@ export const ClearDueModal: React.FC<ClearDueModalProps> = ({
                             },
                           ]}
                         >
-                          {isSelected && <CheckIcon color="#ffffff" size={11} />}
+                          {isSelected && <CheckIcon color="#ffffff" size={10} />}
                         </View>
                       </TouchableOpacity>
                     );
@@ -983,47 +965,45 @@ const styles = StyleSheet.create({
     fontWeight: '800',
   },
 
-  // Beautiful UPI / GPay / PhonePe Spotlight Card
+  // Compact Black & Pink Payment Method Dropdown
   upiSpotlightCard: {
-    borderRadius: 16,
-    padding: 13,
+    borderRadius: 13,
+    paddingHorizontal: 11,
+    paddingVertical: 9,
     borderWidth: 1.5,
-    marginBottom: 12,
+    marginBottom: 10,
   },
   upiSpotlightActive: {
     backgroundColor: '#121218',
     borderColor: '#e8276b',
     shadowColor: '#e8276b',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.2,
-    shadowRadius: 8,
-    elevation: 4,
-  },
-  upiSpotlightInactive: {
-    backgroundColor: '#f8fafc',
-    borderColor: '#e2e8f0',
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.16,
+    shadowRadius: 6,
+    elevation: 3,
   },
   upiSpotlightTop: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 11,
+    gap: 9,
   },
   upiIconCircle: {
-    width: 38,
-    height: 38,
-    borderRadius: 12,
+    width: 30,
+    height: 30,
+    borderRadius: 9,
     backgroundColor: '#ffe4ef',
     alignItems: 'center',
     justifyContent: 'center',
   },
   upiTitleRow: {
+    flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 7,
+    gap: 6,
     flexWrap: 'wrap',
   },
   upiSpotlightTitle: {
-    fontSize: 14,
+    fontSize: 13,
     fontWeight: '800',
     color: '#ffffff',
   },
@@ -1032,66 +1012,30 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: 'rgba(255, 77, 141, 0.5)',
     borderRadius: 999,
-    paddingHorizontal: 7,
-    paddingVertical: 1.5,
+    paddingHorizontal: 6,
+    paddingVertical: 1,
   },
   instantTagText: {
-    fontSize: 9,
+    fontSize: 8.5,
     fontWeight: '800',
     color: '#ff70a6',
     letterSpacing: 0.5,
   },
-  upiSpotlightSub: {
-    fontSize: 11.5,
-    fontWeight: '500',
-    color: '#cbd5e1',
-    marginTop: 2,
-  },
   radioOuter: {
-    width: 22,
-    height: 22,
-    borderRadius: 11,
-    borderWidth: 2,
-    borderColor: '#cbd5e1',
+    width: 18,
+    height: 18,
+    borderRadius: 9,
+    borderWidth: 1.5,
+    borderColor: '#64748b',
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  upiBrandRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 6,
-    marginTop: 10,
-    paddingLeft: 49,
-  },
-  upiBrandPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    backgroundColor: 'rgba(255, 255, 255, 0.1)',
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.14)',
-    borderRadius: 999,
-    paddingHorizontal: 9,
-    paddingVertical: 3.5,
-  },
-  upiBrandPillLight: {
-    backgroundColor: '#ffffff',
-    borderColor: '#e2e8f0',
-  },
-  upiBrandDot: {
-    fontSize: 8,
-  },
-  upiBrandText: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: '#f8fafc',
   },
 
   // Dark Luxury Dropdown Menu
   dropdownChevronBadge: {
-    width: 30,
-    height: 30,
-    borderRadius: 15,
+    width: 24,
+    height: 24,
+    borderRadius: 12,
     backgroundColor: 'rgba(232, 39, 107, 0.16)',
     borderWidth: 1,
     borderColor: 'rgba(255, 112, 166, 0.35)',
@@ -1100,19 +1044,19 @@ const styles = StyleSheet.create({
   },
   dropdownMenuDark: {
     backgroundColor: '#121218',
-    borderRadius: 16,
+    borderRadius: 13,
     borderWidth: 1.5,
     borderColor: 'rgba(232, 39, 107, 0.45)',
     marginTop: -2,
-    marginBottom: 16,
+    marginBottom: 12,
     overflow: 'hidden',
   },
   dropdownRowDark: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 11,
-    paddingHorizontal: 13,
-    paddingVertical: 11,
+    gap: 9,
+    paddingHorizontal: 11,
+    paddingVertical: 9,
   },
   dropdownRowBorderDark: {
     borderBottomWidth: 1,
@@ -1122,23 +1066,17 @@ const styles = StyleSheet.create({
     backgroundColor: '#260b18',
   },
   dropdownRowIconBadge: {
-    width: 32,
-    height: 32,
-    borderRadius: 10,
+    width: 26,
+    height: 26,
+    borderRadius: 8,
     backgroundColor: 'rgba(232, 39, 107, 0.15)',
     alignItems: 'center',
     justifyContent: 'center',
   },
   dropdownRowTitle: {
-    fontSize: 13,
+    fontSize: 12.5,
     fontWeight: '700',
     color: '#ffffff',
-  },
-  dropdownRowSub: {
-    fontSize: 11,
-    fontWeight: '500',
-    color: '#94a3b8',
-    marginTop: 1,
   },
 
   // Action Buttons
