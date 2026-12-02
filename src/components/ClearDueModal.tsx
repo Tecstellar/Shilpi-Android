@@ -97,12 +97,26 @@ const BankVectorIcon = ({ color = '#e8276b', size = 18 }: { color?: string; size
   </Svg>
 );
 
-const EditPencilIcon = ({ color = '#e8276b', size = 14 }: { color?: string; size?: number }) => (
-  <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+const ChevronDownIcon = ({
+  color = '#fda4cf',
+  size = 18,
+  open = false,
+}: {
+  color?: string;
+  size?: number;
+  open?: boolean;
+}) => (
+  <Svg
+    width={size}
+    height={size}
+    viewBox="0 0 24 24"
+    fill="none"
+    style={{ transform: [{ rotate: open ? '180deg' : '0deg' }] }}
+  >
     <Path
-      d="M12 20H21M16.5 3.5A2.121 2.121 0 0 1 19.5 6.5L7 19L3 20L4 16L16.5 3.5Z"
+      d="M6 9L12 15L18 9"
       stroke={color}
-      strokeWidth={2.2}
+      strokeWidth={2.4}
       strokeLinecap="round"
       strokeLinejoin="round"
     />
@@ -121,23 +135,33 @@ const CheckIcon = ({ color = '#ffffff', size = 12 }: { color?: string; size?: nu
   </Svg>
 );
 
-const SECONDARY_MODES = [
+const PAYMENT_MODES = [
+  {
+    id: 'upi',
+    label: 'UPI / GPay / PhonePe',
+    sublabel: 'Instant digital QR & mobile payment',
+    badge: 'INSTANT',
+    Icon: UpiVectorIcon,
+  },
   {
     id: 'cash',
-    label: 'Cash',
-    sublabel: 'At studio',
+    label: 'Cash in Hand',
+    sublabel: 'Physical currency collected at studio',
+    badge: null,
     Icon: CashVectorIcon,
   },
   {
     id: 'card',
-    label: 'Card / POS',
-    sublabel: 'Debit / Credit',
+    label: 'Credit / Debit Card',
+    sublabel: 'POS machine swipe or card payment',
+    badge: null,
     Icon: CardVectorIcon,
   },
   {
     id: 'bank_transfer',
-    label: 'Bank NEFT',
-    sublabel: 'IMPS / RTGS',
+    label: 'Bank Transfer / NEFT',
+    sublabel: 'Direct IMPS / NEFT account credit',
+    badge: null,
     Icon: BankVectorIcon,
   },
 ];
@@ -168,16 +192,18 @@ export const ClearDueModal: React.FC<ClearDueModalProps> = ({
   const advance = booking ? booking.advance || 0 : 0;
   const currentDue = Math.max(0, total - advance);
 
-  const [amountStr, setAmountStr] = useState<string>('');
+  const [amountStr, setAmountStr] = useState<string>('0');
   const [selectedMode, setSelectedMode] = useState<string>('upi');
-  const [quickOption, setQuickOption] = useState<'full' | 'half' | 'custom'>('full');
+  const [dropdownOpen, setDropdownOpen] = useState<boolean>(false);
+  const [quickOption, setQuickOption] = useState<'full' | 'half' | null>(null);
   const [submitting, setSubmitting] = useState<boolean>(false);
 
   useEffect(() => {
     if (visible && booking) {
-      setAmountStr(String(currentDue));
-      setQuickOption('full');
+      setAmountStr('0');
+      setQuickOption(null);
       setSelectedMode('upi');
+      setDropdownOpen(false);
       setSubmitting(false);
     }
   }, [visible, booking, currentDue]);
@@ -191,7 +217,7 @@ export const ClearDueModal: React.FC<ClearDueModalProps> = ({
   const exceedsDue = parsedAmount > currentDue;
   const isValid = parsedAmount > 0 && !exceedsDue;
 
-  const focusAmountForEditing = () => {
+  const focusAmountInput = () => {
     setTimeout(() => {
       amountInputRef.current?.focus();
     }, 60);
@@ -203,7 +229,6 @@ export const ClearDueModal: React.FC<ClearDueModalProps> = ({
     } catch {}
     setAmountStr(String(currentDue));
     setQuickOption('full');
-    focusAmountForEditing();
   };
 
   const handleSelectHalf = () => {
@@ -213,28 +238,20 @@ export const ClearDueModal: React.FC<ClearDueModalProps> = ({
     const half = Math.round(currentDue / 2);
     setAmountStr(String(half));
     setQuickOption('half');
-    focusAmountForEditing();
-  };
-
-  const handleSelectCustom = () => {
-    try {
-      Haptics.selectionAsync();
-    } catch {}
-    setQuickOption('custom');
-    focusAmountForEditing();
   };
 
   const handleChangeAmount = (txt: string) => {
-    const numeric = txt.replace(/\D/g, '');
-    setAmountStr(numeric);
-    const val = parseInt(numeric, 10) || 0;
+    const digitsOnly = txt.replace(/\D/g, '');
+    const normalized = digitsOnly === '' ? '0' : digitsOnly.replace(/^0+(?=\d)/, '');
+    setAmountStr(normalized);
+    const val = parseInt(normalized, 10) || 0;
     const half = Math.round(currentDue / 2);
     if (val === currentDue && currentDue > 0) {
       setQuickOption('full');
     } else if (val === half && half > 0) {
       setQuickOption('half');
     } else {
-      setQuickOption('custom');
+      setQuickOption(null);
     }
   };
 
@@ -261,6 +278,7 @@ export const ClearDueModal: React.FC<ClearDueModalProps> = ({
 
   const targetClient = clientName || (booking ? first(booking.client) : 'Client');
   const halfDueVal = Math.round(currentDue / 2);
+  const activeModeObj = PAYMENT_MODES.find((m) => m.id === selectedMode) || PAYMENT_MODES[0];
 
   // Keep modal cleanly inside visible area above the soft keyboard on both old & new Android phones.
   const horizontalPad = isCompact ? 10 : 16;
@@ -388,11 +406,8 @@ export const ClearDueModal: React.FC<ClearDueModalProps> = ({
                 </View>
               </View>
 
-              {/* Editable Quick Presets (Full Due / Half Due / Custom) */}
-              <View style={styles.sectionHeaderRow}>
-                <Text style={styles.sectionLabel}>SELECT OR EDIT AMOUNT</Text>
-                <Text style={styles.editableHint}>Tap amount to customize</Text>
-              </View>
+              {/* Quick Presets (Full Due / Half Due) + Amount Field */}
+              <Text style={[styles.sectionLabel, { marginBottom: 8 }]}>SELECT AMOUNT</Text>
 
               <View style={styles.quickOptionsRow}>
                 <TouchableOpacity
@@ -448,36 +463,11 @@ export const ClearDueModal: React.FC<ClearDueModalProps> = ({
                     </Text>
                   </TouchableOpacity>
                 )}
-
-                <TouchableOpacity
-                  style={[
-                    styles.quickOptionBtn,
-                    quickOption === 'custom' && [
-                      styles.quickOptionBtnActive,
-                      { borderColor: colors.accent, backgroundColor: '#fff0f6' },
-                    ],
-                  ]}
-                  onPress={handleSelectCustom}
-                  activeOpacity={0.8}
-                >
-                  <Text
-                    style={[
-                      styles.quickOptionTitle,
-                      quickOption === 'custom' && { color: colors.accent },
-                    ]}
-                    numberOfLines={1}
-                  >
-                    Manual
-                  </Text>
-                  <Text style={styles.quickOptionAmt} numberOfLines={1}>
-                    Custom ₹
-                  </Text>
-                </TouchableOpacity>
               </View>
 
-              {/* Editable Amount Input */}
+              {/* Amount Input */}
               <Pressable
-                onPress={focusAmountForEditing}
+                onPress={focusAmountInput}
                 style={[
                   styles.inputContainer,
                   exceedsDue && styles.inputContainerError,
@@ -499,10 +489,6 @@ export const ClearDueModal: React.FC<ClearDueModalProps> = ({
                   maxLength={7}
                   selectTextOnFocus
                 />
-                <View style={styles.editBadge}>
-                  <EditPencilIcon color={colors.accent} size={13} />
-                  <Text style={[styles.editBadgeText, { color: colors.accent }]}>EDIT</Text>
-                </View>
               </Pressable>
 
               {exceedsDue && (
@@ -532,7 +518,7 @@ export const ClearDueModal: React.FC<ClearDueModalProps> = ({
                 </View>
               </View>
 
-              {/* Luxury Payment Method Selector (Featured UPI / GPay / PhonePe) */}
+              {/* Luxury Black & Pink Payment Method Dropdown */}
               <Text style={[styles.sectionLabel, { marginBottom: 10 }]}>PAYMENT METHOD</Text>
 
               <TouchableOpacity
@@ -541,192 +527,127 @@ export const ClearDueModal: React.FC<ClearDueModalProps> = ({
                   try {
                     Haptics.selectionAsync();
                   } catch {}
-                  setSelectedMode('upi');
+                  setDropdownOpen((prev) => {
+                    const next = !prev;
+                    if (next) {
+                      setTimeout(() => {
+                        scrollViewRef.current?.scrollToEnd({ animated: true });
+                      }, 80);
+                    }
+                    return next;
+                  });
                 }}
-                style={[
-                  styles.upiSpotlightCard,
-                  selectedMode === 'upi'
-                    ? styles.upiSpotlightActive
-                    : styles.upiSpotlightInactive,
-                ]}
+                accessibilityRole="button"
+                accessibilityLabel={`Payment method dropdown, currently ${activeModeObj.label}`}
+                style={[styles.upiSpotlightCard, styles.upiSpotlightActive]}
               >
                 <View style={styles.upiSpotlightTop}>
-                  <View
-                    style={[
-                      styles.upiIconCircle,
-                      selectedMode === 'upi' && { backgroundColor: '#e8276b' },
-                    ]}
-                  >
-                    <UpiVectorIcon
-                      color={selectedMode === 'upi' ? '#ffffff' : '#e8276b'}
-                      size={19}
-                    />
+                  <View style={[styles.upiIconCircle, { backgroundColor: '#e8276b' }]}>
+                    <activeModeObj.Icon color="#ffffff" size={19} />
                   </View>
 
                   <View style={{ flex: 1 }}>
                     <View style={styles.upiTitleRow}>
-                      <Text
-                        style={[
-                          styles.upiSpotlightTitle,
-                          selectedMode !== 'upi' && { color: '#0f172a' },
-                        ]}
-                      >
-                        UPI / GPay / PhonePe
-                      </Text>
-                      <View
-                        style={[
-                          styles.instantTag,
-                          selectedMode !== 'upi' && { backgroundColor: '#ffe4ef' },
-                        ]}
-                      >
-                        <Text
-                          style={[
-                            styles.instantTagText,
-                            selectedMode !== 'upi' && { color: '#be185d' },
-                          ]}
-                        >
-                          INSTANT
-                        </Text>
-                      </View>
+                      <Text style={styles.upiSpotlightTitle}>{activeModeObj.label}</Text>
+                      {activeModeObj.badge ? (
+                        <View style={styles.instantTag}>
+                          <Text style={styles.instantTagText}>{activeModeObj.badge}</Text>
+                        </View>
+                      ) : null}
                     </View>
-                    <Text
-                      style={[
-                        styles.upiSpotlightSub,
-                        selectedMode !== 'upi' && { color: '#64748b' },
-                      ]}
-                    >
-                      Scan QR or pay via any UPI handle
-                    </Text>
+                    <Text style={styles.upiSpotlightSub}>{activeModeObj.sublabel}</Text>
                   </View>
 
-                  <View
-                    style={[
-                      styles.radioOuter,
-                      selectedMode === 'upi' && {
-                        borderColor: '#ff4d8d',
-                        backgroundColor: '#e8276b',
-                      },
-                    ]}
-                  >
-                    {selectedMode === 'upi' && <CheckIcon color="#ffffff" size={11} />}
+                  <View style={styles.dropdownChevronBadge}>
+                    <ChevronDownIcon color="#fda4cf" size={16} open={dropdownOpen} />
                   </View>
                 </View>
 
-                <View style={styles.upiBrandRow}>
-                  <View
-                    style={[
-                      styles.upiBrandPill,
-                      selectedMode !== 'upi' && styles.upiBrandPillLight,
-                    ]}
-                  >
-                    <Text
-                      style={[
-                        styles.upiBrandDot,
-                        { color: '#4285F4' },
-                      ]}
-                    >
-                      ●
-                    </Text>
-                    <Text
-                      style={[
-                        styles.upiBrandText,
-                        selectedMode !== 'upi' && { color: '#1e293b' },
-                      ]}
-                    >
-                      GPay
-                    </Text>
-                  </View>
+                {activeModeObj.id === 'upi' && (
+                  <View style={styles.upiBrandRow}>
+                    <View style={styles.upiBrandPill}>
+                      <Text style={[styles.upiBrandDot, { color: '#4285F4' }]}>●</Text>
+                      <Text style={styles.upiBrandText}>GPay</Text>
+                    </View>
 
-                  <View
-                    style={[
-                      styles.upiBrandPill,
-                      selectedMode !== 'upi' && styles.upiBrandPillLight,
-                    ]}
-                  >
-                    <Text style={[styles.upiBrandDot, { color: '#8b5cf6' }]}>●</Text>
-                    <Text
-                      style={[
-                        styles.upiBrandText,
-                        selectedMode !== 'upi' && { color: '#1e293b' },
-                      ]}
-                    >
-                      PhonePe
-                    </Text>
-                  </View>
+                    <View style={styles.upiBrandPill}>
+                      <Text style={[styles.upiBrandDot, { color: '#8b5cf6' }]}>●</Text>
+                      <Text style={styles.upiBrandText}>PhonePe</Text>
+                    </View>
 
-                  <View
-                    style={[
-                      styles.upiBrandPill,
-                      selectedMode !== 'upi' && styles.upiBrandPillLight,
-                    ]}
-                  >
-                    <Text style={[styles.upiBrandDot, { color: '#ff4d8d' }]}>●</Text>
-                    <Text
-                      style={[
-                        styles.upiBrandText,
-                        selectedMode !== 'upi' && { color: '#1e293b' },
-                      ]}
-                    >
-                      Paytm / BHIM
-                    </Text>
+                    <View style={styles.upiBrandPill}>
+                      <Text style={[styles.upiBrandDot, { color: '#ff4d8d' }]}>●</Text>
+                      <Text style={styles.upiBrandText}>Paytm / BHIM</Text>
+                    </View>
                   </View>
-                </View>
+                )}
               </TouchableOpacity>
 
-              {/* Secondary Payment Modes Row */}
-              <View style={styles.secondaryModesRow}>
-                {SECONDARY_MODES.map((mode) => {
-                  const isSelected = selectedMode === mode.id;
-                  return (
-                    <TouchableOpacity
-                      key={mode.id}
-                      activeOpacity={0.82}
-                      onPress={() => {
-                        try {
-                          Haptics.selectionAsync();
-                        } catch {}
-                        setSelectedMode(mode.id);
-                      }}
-                      style={[
-                        styles.secondaryModeCard,
-                        isSelected && {
-                          borderColor: colors.accent,
-                          backgroundColor: '#fff0f6',
-                        },
-                      ]}
-                    >
-                      <View style={styles.secondaryModeTop}>
+              {dropdownOpen && (
+                <View style={styles.dropdownMenuDark}>
+                  {PAYMENT_MODES.map((mode, idx) => {
+                    const isSelected = selectedMode === mode.id;
+                    return (
+                      <TouchableOpacity
+                        key={mode.id}
+                        activeOpacity={0.82}
+                        onPress={() => {
+                          try {
+                            Haptics.selectionAsync();
+                          } catch {}
+                          setSelectedMode(mode.id);
+                          setDropdownOpen(false);
+                        }}
+                        style={[
+                          styles.dropdownRowDark,
+                          idx < PAYMENT_MODES.length - 1 && styles.dropdownRowBorderDark,
+                          isSelected && styles.dropdownRowSelectedDark,
+                        ]}
+                      >
                         <View
                           style={[
-                            styles.secondaryIconWrap,
-                            isSelected && { backgroundColor: '#ffe0ee' },
+                            styles.dropdownRowIconBadge,
+                            isSelected && { backgroundColor: '#e8276b' },
                           ]}
                         >
-                          <mode.Icon color={isSelected ? colors.accent : '#64748b'} size={16} />
+                          <mode.Icon color={isSelected ? '#ffffff' : '#ff4d8d'} size={16} />
                         </View>
-                        {isSelected && (
-                          <View style={[styles.smallCheck, { backgroundColor: colors.accent }]}>
-                            <CheckIcon color="#ffffff" size={9} />
+
+                        <View style={{ flex: 1 }}>
+                          <View style={styles.upiTitleRow}>
+                            <Text
+                              style={[
+                                styles.dropdownRowTitle,
+                                isSelected && { color: '#ff85b3', fontWeight: '800' },
+                              ]}
+                            >
+                              {mode.label}
+                            </Text>
+                            {mode.badge ? (
+                              <View style={styles.instantTag}>
+                                <Text style={styles.instantTagText}>{mode.badge}</Text>
+                              </View>
+                            ) : null}
                           </View>
-                        )}
-                      </View>
-                      <Text
-                        style={[
-                          styles.secondaryModeLabel,
-                          isSelected && { color: '#0f172a', fontWeight: '800' },
-                        ]}
-                        numberOfLines={1}
-                        adjustsFontSizeToFit
-                      >
-                        {mode.label}
-                      </Text>
-                      <Text style={styles.secondaryModeSub} numberOfLines={1}>
-                        {mode.sublabel}
-                      </Text>
-                    </TouchableOpacity>
-                  );
-                })}
-              </View>
+                          <Text style={styles.dropdownRowSub}>{mode.sublabel}</Text>
+                        </View>
+
+                        <View
+                          style={[
+                            styles.radioOuter,
+                            isSelected && {
+                              borderColor: '#ff4d8d',
+                              backgroundColor: '#e8276b',
+                            },
+                          ]}
+                        >
+                          {isSelected && <CheckIcon color="#ffffff" size={11} />}
+                        </View>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
+              )}
 
               {/* Action Buttons */}
               <View style={styles.modalActionsRow}>
@@ -1067,7 +988,7 @@ const styles = StyleSheet.create({
     borderRadius: 16,
     padding: 13,
     borderWidth: 1.5,
-    marginBottom: 10,
+    marginBottom: 12,
   },
   upiSpotlightActive: {
     backgroundColor: '#121218',
@@ -1166,51 +1087,57 @@ const styles = StyleSheet.create({
     color: '#f8fafc',
   },
 
-  // Secondary Modes Row
-  secondaryModesRow: {
-    flexDirection: 'row',
-    gap: 8,
-    marginBottom: 16,
+  // Dark Luxury Dropdown Menu
+  dropdownChevronBadge: {
+    width: 30,
+    height: 30,
+    borderRadius: 15,
+    backgroundColor: 'rgba(232, 39, 107, 0.16)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 112, 166, 0.35)',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
-  secondaryModeCard: {
-    flex: 1,
-    backgroundColor: '#f8fafc',
-    borderRadius: 13,
+  dropdownMenuDark: {
+    backgroundColor: '#121218',
+    borderRadius: 16,
     borderWidth: 1.5,
-    borderColor: '#e2e8f0',
-    paddingHorizontal: 8,
-    paddingVertical: 9,
+    borderColor: 'rgba(232, 39, 107, 0.45)',
+    marginTop: -2,
+    marginBottom: 16,
+    overflow: 'hidden',
   },
-  secondaryModeTop: {
+  dropdownRowDark: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
-    marginBottom: 6,
+    gap: 11,
+    paddingHorizontal: 13,
+    paddingVertical: 11,
   },
-  secondaryIconWrap: {
-    width: 28,
-    height: 28,
-    borderRadius: 8,
-    backgroundColor: '#f1f5f9',
+  dropdownRowBorderDark: {
+    borderBottomWidth: 1,
+    borderBottomColor: 'rgba(255, 255, 255, 0.08)',
+  },
+  dropdownRowSelectedDark: {
+    backgroundColor: '#260b18',
+  },
+  dropdownRowIconBadge: {
+    width: 32,
+    height: 32,
+    borderRadius: 10,
+    backgroundColor: 'rgba(232, 39, 107, 0.15)',
     alignItems: 'center',
     justifyContent: 'center',
   },
-  smallCheck: {
-    width: 16,
-    height: 16,
-    borderRadius: 8,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  secondaryModeLabel: {
-    fontSize: 11.5,
+  dropdownRowTitle: {
+    fontSize: 13,
     fontWeight: '700',
-    color: '#334155',
+    color: '#ffffff',
   },
-  secondaryModeSub: {
-    fontSize: 10,
+  dropdownRowSub: {
+    fontSize: 11,
     fontWeight: '500',
-    color: '#64748b',
+    color: '#94a3b8',
     marginTop: 1,
   },
 
@@ -1218,6 +1145,7 @@ const styles = StyleSheet.create({
   modalActionsRow: {
     flexDirection: 'row',
     gap: 10,
+    marginTop: 6,
   },
   cancelBtn: {
     flex: 1,
