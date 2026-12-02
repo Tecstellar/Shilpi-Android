@@ -93,6 +93,7 @@ interface SubscriptionScreenProps {
   onVerifyPendingPayu?: () => void;
   onReopenPendingPayu?: () => void;
   onDismissPendingPayu?: () => void;
+  onRefreshStatus?: () => void;
   onGoBack: () => void;
 }
 
@@ -116,6 +117,7 @@ export const SubscriptionScreen: React.FC<SubscriptionScreenProps> = ({
   onVerifyPendingPayu,
   onReopenPendingPayu,
   onDismissPendingPayu,
+  onRefreshStatus,
 }) => {
   const insets = useSafeAreaInsets();
   const { colors } = useTheme();
@@ -131,6 +133,7 @@ export const SubscriptionScreen: React.FC<SubscriptionScreenProps> = ({
       .then((res) => {
         if (active && res.data?.success && Array.isArray(res.data.data)) {
           setHistory(res.data.data);
+          onRefreshStatus?.();
         }
       })
       .catch(() => {});

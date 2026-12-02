@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { View, StyleSheet, TouchableOpacity, Text, Platform, Alert, BackHandler, AppState, AppStateStatus, Linking } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import Constants from 'expo-constants';
 import { apiClient } from '../services/apiClient';
 import { ThemeColors } from '../theme/colors';
 import { useTheme } from '../theme/ThemeContext';
@@ -132,6 +133,23 @@ export const MainAppContainer: React.FC<MainAppContainerProps> = ({
   const screenHistoryRef = useRef<string[]>([]);
   const syncIntervalRef = useRef<any>(null);
   const appStateSubscriptionRef = useRef<any>(null);
+  const sessionExpiredHandledRef = useRef(false);
+
+  const handleSessionExpired = () => {
+    if (sessionExpiredHandledRef.current) return;
+    sessionExpiredHandledRef.current = true;
+    if (syncIntervalRef.current) {
+      clearInterval(syncIntervalRef.current);
+      syncIntervalRef.current = null;
+    }
+    AsyncStorage.removeItem('@shilpi_token').catch(() => {});
+    Alert.alert(
+      'Session Expired',
+      'Please sign in again to continue.',
+      [{ text: 'Sign In', onPress: () => onLogout() }],
+      { cancelable: false }
+    );
+  };
 
   // App Data State — Strictly scoped to authenticated studio (beauticianId)
   const [beauticianId, setBeauticianId] = useState<string | null>(null);
@@ -333,9 +351,7 @@ export const MainAppContainer: React.FC<MainAppContainerProps> = ({
           }
         } catch (meErr: any) {
           if (meErr?.status === 401) {
-            Alert.alert('Session Expired', 'Please sign in again to continue.', [
-              { text: 'Sign In', onPress: () => onLogout() },
-            ]);
+            handleSessionExpired();
             return;
           }
         }
@@ -689,9 +705,7 @@ export const MainAppContainer: React.FC<MainAppContainerProps> = ({
             }
           } catch (apiErr: any) {
             if (apiErr?.status === 401) {
-              Alert.alert('Session Expired', 'Please sign in again to continue.', [
-                { text: 'Sign In', onPress: () => onLogout() },
-              ]);
+              handleSessionExpired();
             } else if (!silent) {
               console.log('Backend sync notice:', apiErr);
             }
@@ -2245,9 +2259,38 @@ export const MainAppContainer: React.FC<MainAppContainerProps> = ({
     }
   };
 
+  const getPayuReturnUrl = (): string => {
+    try {
+      const linkingUri = String((Constants as any)?.linkingUri || '').trim();
+      if (linkingUri && /^(shilpi|exp|exps):\/\//i.test(linkingUri)) {
+        return `${linkingUri.replace(/\/+$/, '')}/subscription/result`;
+      }
+    } catch {}
+    return 'shilpi://subscription/result';
+  };
+
+  const refreshSubscriptionSummary = async () => {
+    try {
+      const res = await apiClient.get('/subscriptions/limits');
+      const ld = res.data?.data;
+      if (!ld) return;
+      if (ld.tier) setSubscriptionTier(ld.tier);
+      if (ld.status) setSubscriptionStatus(ld.status);
+      if (ld.currentPeriodStart !== undefined) setSubscriptionStartDate(ld.currentPeriodStart);
+      if (ld.currentPeriodEnd !== undefined) setSubscriptionEndDate(ld.currentPeriodEnd);
+      if (ld.counts) {
+        setDbCounts({
+          clients: Number(ld.counts.clients || 0),
+          orders: Number(ld.counts.orders || 0),
+          gallery: Number(ld.counts.gallery || 0),
+        });
+      }
+    } catch {}
+  };
+
   useEffect(() => {
     const handlePayuDeepLink = (url?: string | null) => {
-      if (!url || !url.startsWith('shilpi://subscription/result')) return;
+      if (!url || !url.includes('subscription/result')) return;
       const match = /[?&]txnid=([^&]+)/i.exec(url);
       const linkedTxnId = match ? decodeURIComponent(match[1]) : null;
       if (linkedTxnId) {
@@ -2303,7 +2346,10 @@ export const MainAppContainer: React.FC<MainAppContainerProps> = ({
     if (isInitiatingPayu) return;
     setIsInitiatingPayu(true);
     try {
-      const res = await apiClient.post('/subscriptions/payu/initiate', { planMonths });
+      const res = await apiClient.post('/subscriptions/payu/initiate', {
+        planMonths,
+        returnUrl: getPayuReturnUrl(),
+      });
       if (!res.data?.success || !res.data?.data?.checkoutUrl) {
         throw new Error(res.data?.error?.message || 'Unable to start PayU checkout.');
       }
@@ -2597,6 +2643,7 @@ export const MainAppContainer: React.FC<MainAppContainerProps> = ({
               setPendingPayuTxn(null);
               AsyncStorage.removeItem('@shilpi_pending_payu_txn').catch(() => {});
             }}
+            onRefreshStatus={refreshSubscriptionSummary}
             onGoBack={handleGoBack}
           />
         )}
