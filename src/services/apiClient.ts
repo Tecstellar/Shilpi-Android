@@ -1,7 +1,7 @@
 // API CLIENT FOR REACT NATIVE EXPO
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
-const API_BASE_URL = process.env.EXPO_PUBLIC_API_URL || 'http://32.237.40.95:4000/api/v1';
+const API_BASE_URL = process.env.EXPO_PUBLIC_API_URL || 'https://api.shilpiapp.tecstellar.com/api/v1';
 const REQUEST_TIMEOUT_MS = 45000;
 
 async function request(method: 'GET' | 'POST' | 'PATCH' | 'DELETE', endpoint: string, body?: any) {
