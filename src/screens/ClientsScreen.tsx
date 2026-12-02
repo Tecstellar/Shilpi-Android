@@ -200,6 +200,7 @@ export const ClientsScreen: React.FC<ClientsScreenProps> = ({
       <ScrollView
         style={styles.listScroll}
         contentContainerStyle={styles.listContent}
+        keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
       >
         {filtered.length > 0 ? (

@@ -4,7 +4,10 @@ module.exports = function withCleartextTraffic(config) {
   return withAndroidManifest(config, (config) => {
     if (config.modResults.manifest.application && config.modResults.manifest.application[0]) {
       const app = config.modResults.manifest.application[0];
-      app.$['android:usesCleartextTraffic'] = 'true';
+      const apiUrl = String(process.env.EXPO_PUBLIC_API_URL || '');
+      const usesHttpApi = apiUrl.startsWith('http://');
+      app.$['android:usesCleartextTraffic'] = usesHttpApi ? 'true' : 'false';
+      app.$['android:allowBackup'] = 'false';
       app.$['android:largeHeap'] = 'true';
 
       // Ensure meta-data exists and inject Google Maps API key to prevent fatal startup crash

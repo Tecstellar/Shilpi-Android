@@ -1,16 +1,20 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   View,
   Text,
   StyleSheet,
   ScrollView,
   TouchableOpacity,
+  ActivityIndicator,
+  Modal,
+  Share,
 } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ThemeColors } from '../theme/colors';
 import { useTheme } from '../theme/ThemeContext';
 import { PLANS, fmt } from '../data/prototypeData';
+import { apiClient } from '../services/apiClient';
 
 const CheckVectorIcon: React.FC<{ color?: string }> = ({ color = '#ffffff' }) => (
   <Svg width={11} height={11} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={3}>
@@ -23,17 +27,72 @@ const MONTH_SHORT_ARR = [
   'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
 ];
 
-function computeRenewalDate(months: number): string {
-  const dt = new Date();
+function addCalendarMonths(base: Date, months: number): Date {
+  const dt = new Date(base.getTime());
+  const originalDay = dt.getDate();
   dt.setMonth(dt.getMonth() + months);
+  if (dt.getDate() !== originalDay) {
+    dt.setDate(0);
+  }
+  return dt;
+}
+
+function formatDisplayDate(dateInput?: string | Date | null): string {
+  if (!dateInput) return '—';
+  const dt = dateInput instanceof Date ? dateInput : new Date(dateInput);
+  if (Number.isNaN(dt.getTime())) return '—';
   const day = String(dt.getDate()).padStart(2, '0');
   const mon = MONTH_SHORT_ARR[dt.getMonth()];
   const year = dt.getFullYear();
   return `${day} ${mon} ${year}`;
 }
 
+function computeRenewalDate(months: number, existingEndIso?: string | null, isPremium?: boolean): string {
+  const now = new Date();
+  let base = now;
+  if (isPremium && existingEndIso) {
+    const parsedEnd = new Date(existingEndIso);
+    if (!Number.isNaN(parsedEnd.getTime()) && parsedEnd > now) {
+      base = parsedEnd;
+    }
+  }
+  return formatDisplayDate(addCalendarMonths(base, months));
+}
+
+function computeDaysRemaining(endIso?: string | null): number {
+  if (!endIso) return 0;
+  const end = new Date(endIso);
+  if (Number.isNaN(end.getTime())) return 0;
+  const diffMs = end.getTime() - Date.now();
+  return Math.max(0, Math.ceil(diffMs / (1000 * 60 * 60 * 24)));
+}
+
+interface SubscriptionHistoryItem {
+  id: string;
+  txnid: string;
+  mihpayid?: string | null;
+  planMonths: number;
+  amountInr: number;
+  status: string;
+  paymentMode?: string | null;
+  periodStart?: string | null;
+  periodEnd?: string | null;
+  paidAt?: string | null;
+  createdAt: string;
+}
+
 interface SubscriptionScreenProps {
-  onPayByUpi: (planMonths: number, total: number) => void;
+  isPremium?: boolean;
+  subscriptionTier?: string;
+  subscriptionStartDate?: string | null;
+  subscriptionEndDate?: string | null;
+  pendingPayuTxn?: { txnid: string; planMonths: number; amountInr: number; checkoutUrl?: string } | null;
+  isInitiatingPayu?: boolean;
+  isCheckingPayuStatus?: boolean;
+  onPayWithPayu: (planMonths: number, total: number) => void;
+  onVerifyPendingPayu?: () => void;
+  onReopenPendingPayu?: () => void;
+  onDismissPendingPayu?: () => void;
   onGoBack: () => void;
 }
 
@@ -47,18 +106,51 @@ const FEATURES = [
 ];
 
 export const SubscriptionScreen: React.FC<SubscriptionScreenProps> = ({
-  onPayByUpi,
+  isPremium = false,
+  subscriptionStartDate,
+  subscriptionEndDate,
+  pendingPayuTxn,
+  isInitiatingPayu = false,
+  isCheckingPayuStatus = false,
+  onPayWithPayu,
+  onVerifyPendingPayu,
+  onReopenPendingPayu,
+  onDismissPendingPayu,
 }) => {
   const insets = useSafeAreaInsets();
   const { colors } = useTheme();
   const styles = useMemo(() => createStyles(colors), [colors]);
   const [selectedPlanMonths, setSelectedPlanMonths] = useState(12);
+  const [history, setHistory] = useState<SubscriptionHistoryItem[]>([]);
+  const [selectedReceipt, setSelectedReceipt] = useState<SubscriptionHistoryItem | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    apiClient
+      .get('/subscriptions/history')
+      .then((res) => {
+        if (active && res.data?.success && Array.isArray(res.data.data)) {
+          setHistory(res.data.data);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [isPremium, pendingPayuTxn?.txnid]);
 
   const currentPlan = PLANS.find((p) => p.months === selectedPlanMonths) || PLANS[2];
   const planTotal = currentPlan.perMonth * currentPlan.months;
   const gst = Math.round(planTotal - planTotal / 1.18);
   const saveAmount = 499 * currentPlan.months - planTotal;
-  const renewsOn = useMemo(() => computeRenewalDate(currentPlan.months), [currentPlan.months]);
+  const renewsOn = useMemo(
+    () => computeRenewalDate(currentPlan.months, subscriptionEndDate, isPremium),
+    [currentPlan.months, subscriptionEndDate, isPremium]
+  );
+  const daysRemaining = useMemo(
+    () => computeDaysRemaining(subscriptionEndDate),
+    [subscriptionEndDate]
+  );
 
   return (
     <ScrollView
@@ -70,15 +162,99 @@ export const SubscriptionScreen: React.FC<SubscriptionScreenProps> = ({
     >
       {/* 1. Hero Header Card */}
       <View style={styles.inkHeaderCard}>
-        <Text style={styles.kicker}>SHILPI PREMIUM</Text>
+        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+          <Text style={styles.kicker}>
+            {isPremium ? 'SHILPI PRO · ACTIVE' : 'SHILPI PREMIUM'}
+          </Text>
+          {isPremium && (
+            <View style={styles.activeProPill}>
+              <Text style={styles.activeProPillText}>
+                {daysRemaining > 0 ? `${daysRemaining} DAYS LEFT` : 'ACTIVE'}
+              </Text>
+            </View>
+          )}
+        </View>
         <View style={styles.priceRow}>
           <Text style={styles.priceBig}>{fmt(currentPlan.perMonth)}</Text>
           <Text style={styles.pricePerMonth}>/ month</Text>
         </View>
         <Text style={styles.headerSub}>
-          All prices include GST. Pick a billing term — longer terms cost less per month.
+          {isPremium && subscriptionEndDate
+            ? `Your Shilpi Pro plan is active (${formatDisplayDate(subscriptionStartDate)} – ${formatDisplayDate(subscriptionEndDate)}). Renew early to extend your validity.`
+            : 'All prices include GST. Pick a billing term — longer terms cost less per month.'}
         </Text>
       </View>
+
+      {/* Active Subscription Dates Card (for Pro members) */}
+      {isPremium && subscriptionEndDate && (
+        <View style={styles.activeStatusWrap}>
+          <View style={styles.activeStatusCard}>
+            <Text style={styles.activeStatusKicker}>CURRENT PLAN VALIDITY</Text>
+            <View style={styles.activeDatesRow}>
+              <View style={styles.activeDateCol}>
+                <Text style={styles.activeDateLbl}>STARTED ON</Text>
+                <Text style={styles.activeDateVal}>
+                  {formatDisplayDate(subscriptionStartDate)}
+                </Text>
+              </View>
+              <View style={styles.activeDateDivider} />
+              <View style={styles.activeDateCol}>
+                <Text style={styles.activeDateLbl}>VALID UNTIL</Text>
+                <Text style={[styles.activeDateVal, { color: colors.accent }]}>
+                  {formatDisplayDate(subscriptionEndDate)}
+                </Text>
+              </View>
+            </View>
+          </View>
+        </View>
+      )}
+
+      {/* Pending PayU Checkout Banner */}
+      {pendingPayuTxn && (
+        <View style={styles.pendingBannerWrap}>
+          <View style={styles.pendingBannerCard}>
+            <Text style={styles.pendingKicker}>PAYU CHECKOUT IN PROGRESS</Text>
+            <Text style={styles.pendingTitle}>
+              {pendingPayuTxn.planMonths} Months · {fmt(pendingPayuTxn.amountInr)}
+            </Text>
+            <Text style={styles.pendingSub}>
+              Ref: {pendingPayuTxn.txnid}. Complete payment in browser, then return here or tap verify.
+            </Text>
+            <View style={styles.pendingBtnRow}>
+              <TouchableOpacity
+                style={styles.pendingVerifyBtn}
+                onPress={onVerifyPendingPayu}
+                disabled={isCheckingPayuStatus}
+                activeOpacity={0.85}
+              >
+                {isCheckingPayuStatus ? (
+                  <ActivityIndicator size="small" color="#ffffff" />
+                ) : (
+                  <Text style={styles.pendingVerifyText}>VERIFY STATUS</Text>
+                )}
+              </TouchableOpacity>
+              {pendingPayuTxn.checkoutUrl && onReopenPendingPayu && (
+                <TouchableOpacity
+                  style={styles.pendingSecondaryBtn}
+                  onPress={onReopenPendingPayu}
+                  activeOpacity={0.8}
+                >
+                  <Text style={styles.pendingSecondaryText}>OPEN PAYU</Text>
+                </TouchableOpacity>
+              )}
+              {onDismissPendingPayu && (
+                <TouchableOpacity
+                  style={styles.pendingDismissBtn}
+                  onPress={onDismissPendingPayu}
+                  activeOpacity={0.8}
+                >
+                  <Text style={styles.pendingDismissText}>CANCEL</Text>
+                </TouchableOpacity>
+              )}
+            </View>
+          </View>
+        </View>
+      )}
 
       {/* 2. Billing Term Radio Cards */}
       <View style={styles.sectionHeader}>
@@ -187,26 +363,181 @@ export const SubscriptionScreen: React.FC<SubscriptionScreenProps> = ({
           </View>
           <View style={styles.summaryDivider} />
           <Text style={styles.renewNote}>
-            Renews on {renewsOn}. Cancel anytime — your data stays yours.
+            {isPremium && subscriptionEndDate
+              ? `Extends your current Pro plan until ${renewsOn}.`
+              : `Valid from today until ${renewsOn}. Cancel anytime — your data stays yours.`}
           </Text>
         </View>
       </View>
 
-      {/* 5. Primary Pay CTA */}
+      {/* 5. Primary PayU CTA */}
       <View style={styles.ctaContainer}>
         <TouchableOpacity
-          style={styles.payBtn}
-          onPress={() => onPayByUpi(currentPlan.months, planTotal)}
+          style={[styles.payBtn, isInitiatingPayu && { opacity: 0.7 }]}
+          onPress={() => onPayWithPayu(currentPlan.months, planTotal)}
+          disabled={isInitiatingPayu}
           activeOpacity={0.85}
         >
-          <Text style={styles.payBtnText}>
-            PAY {fmt(planTotal)} · {currentPlan.months} MONTHS
-          </Text>
+          {isInitiatingPayu ? (
+            <ActivityIndicator size="small" color="#ffffff" />
+          ) : (
+            <Text style={styles.payBtnText}>
+              {isPremium
+                ? `EXTEND PRO · ${fmt(planTotal)} · ${currentPlan.months} MONTHS`
+                : `PAY ${fmt(planTotal)} · ${currentPlan.months} MONTHS`}
+            </Text>
+          )}
         </TouchableOpacity>
         <Text style={styles.ctaFootnote}>
-          UPI, card, net banking · GSTIN invoice emailed after payment
+          Secured by PayU · UPI, card, net banking · Instant Pro activation
         </Text>
       </View>
+
+      {/* 6. Payment History */}
+      {history.length > 0 && (
+        <View style={styles.historyWrap}>
+          <Text style={[styles.sectionTitle, { marginBottom: 8 }]}>
+            PAYMENT HISTORY · TAP FOR RECEIPT
+          </Text>
+          {history.slice(0, 8).map((item) => (
+            <TouchableOpacity
+              key={item.id}
+              style={styles.historyCard}
+              onPress={() => setSelectedReceipt(item)}
+              activeOpacity={0.8}
+            >
+              <View style={{ flex: 1 }}>
+                <Text style={styles.historyPlan}>
+                  Shilpi Pro · {item.planMonths} Months
+                </Text>
+                <Text style={styles.historyMeta}>
+                  {formatDisplayDate(item.paidAt || item.createdAt)} · {item.txnid}
+                </Text>
+                {item.periodStart && item.periodEnd && item.status === 'success' && (
+                  <Text style={styles.historyPeriod}>
+                    Valid: {formatDisplayDate(item.periodStart)} – {formatDisplayDate(item.periodEnd)}
+                  </Text>
+                )}
+              </View>
+              <View style={{ alignItems: 'flex-end' }}>
+                <Text style={styles.historyAmt}>{fmt(item.amountInr)}</Text>
+                <Text
+                  style={[
+                    styles.historyStatus,
+                    item.status === 'success'
+                      ? { color: '#16a34a' }
+                      : item.status === 'pending'
+                      ? { color: '#d97706' }
+                      : { color: '#dc2626' },
+                  ]}
+                >
+                  {item.status.toUpperCase()}
+                </Text>
+              </View>
+            </TouchableOpacity>
+          ))}
+        </View>
+      )}
+
+      {/* Receipt Details Modal */}
+      <Modal
+        visible={Boolean(selectedReceipt)}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setSelectedReceipt(null)}
+      >
+        <View style={styles.receiptBackdrop}>
+          <View style={styles.receiptCard}>
+            <Text style={styles.receiptKicker}>SHILPI SUBSCRIPTION RECEIPT</Text>
+            <Text style={styles.receiptTitle}>
+              {selectedReceipt ? `Shilpi Pro · ${selectedReceipt.planMonths} Months` : ''}
+            </Text>
+
+            {selectedReceipt && (
+              <>
+                <View style={styles.receiptBox}>
+                  <View style={styles.receiptRow}>
+                    <Text style={styles.receiptLbl}>Status</Text>
+                    <Text style={styles.receiptVal}>{selectedReceipt.status.toUpperCase()}</Text>
+                  </View>
+                  <View style={styles.receiptRow}>
+                    <Text style={styles.receiptLbl}>Total Paid (incl. 18% GST)</Text>
+                    <Text style={styles.receiptVal}>{fmt(selectedReceipt.amountInr)}</Text>
+                  </View>
+                  <View style={styles.receiptRow}>
+                    <Text style={styles.receiptLbl}>GST (18%) Included</Text>
+                    <Text style={styles.receiptVal}>
+                      {fmt(Math.round(selectedReceipt.amountInr - selectedReceipt.amountInr / 1.18))}
+                    </Text>
+                  </View>
+                  <View style={styles.receiptRow}>
+                    <Text style={styles.receiptLbl}>Transaction ID</Text>
+                    <Text style={styles.receiptVal}>{selectedReceipt.txnid}</Text>
+                  </View>
+                  {selectedReceipt.mihpayid ? (
+                    <View style={styles.receiptRow}>
+                      <Text style={styles.receiptLbl}>PayU Reference</Text>
+                      <Text style={styles.receiptVal}>{selectedReceipt.mihpayid}</Text>
+                    </View>
+                  ) : null}
+                  {selectedReceipt.paymentMode ? (
+                    <View style={styles.receiptRow}>
+                      <Text style={styles.receiptLbl}>Payment Mode</Text>
+                      <Text style={styles.receiptVal}>{selectedReceipt.paymentMode.toUpperCase()}</Text>
+                    </View>
+                  ) : null}
+                  <View style={styles.receiptRow}>
+                    <Text style={styles.receiptLbl}>Date</Text>
+                    <Text style={styles.receiptVal}>
+                      {formatDisplayDate(selectedReceipt.paidAt || selectedReceipt.createdAt)}
+                    </Text>
+                  </View>
+                  {selectedReceipt.periodStart && selectedReceipt.periodEnd ? (
+                    <View style={styles.receiptRow}>
+                      <Text style={styles.receiptLbl}>Validity</Text>
+                      <Text style={[styles.receiptVal, { color: '#16a34a' }]}>
+                        {formatDisplayDate(selectedReceipt.periodStart)} – {formatDisplayDate(selectedReceipt.periodEnd)}
+                      </Text>
+                    </View>
+                  ) : null}
+                </View>
+
+                <View style={styles.receiptActions}>
+                  <TouchableOpacity
+                    style={styles.receiptShareBtn}
+                    onPress={() => {
+                      const gstPart = Math.round(
+                        selectedReceipt.amountInr - selectedReceipt.amountInr / 1.18
+                      );
+                      const msg =
+                        `Shilpi Pro Subscription Receipt\n` +
+                        `Plan: Shilpi Pro · ${selectedReceipt.planMonths} Months\n` +
+                        `Status: ${selectedReceipt.status.toUpperCase()}\n` +
+                        `Amount Paid: ${fmt(selectedReceipt.amountInr)} (incl. GST ${fmt(gstPart)})\n` +
+                        `Txn ID: ${selectedReceipt.txnid}\n` +
+                        (selectedReceipt.mihpayid ? `PayU Ref: ${selectedReceipt.mihpayid}\n` : '') +
+                        (selectedReceipt.periodStart && selectedReceipt.periodEnd
+                          ? `Valid: ${formatDisplayDate(selectedReceipt.periodStart)} – ${formatDisplayDate(selectedReceipt.periodEnd)}`
+                          : '');
+                      Share.share({ message: msg }).catch(() => {});
+                    }}
+                    activeOpacity={0.85}
+                  >
+                    <Text style={styles.receiptShareText}>SHARE RECEIPT</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    style={styles.receiptCloseBtn}
+                    onPress={() => setSelectedReceipt(null)}
+                    activeOpacity={0.8}
+                  >
+                    <Text style={styles.receiptCloseText}>CLOSE</Text>
+                  </TouchableOpacity>
+                </View>
+              </>
+            )}
+          </View>
+        </View>
+      </Modal>
     </ScrollView>
   );
 };
@@ -491,5 +822,249 @@ const createStyles = (colors: ThemeColors) =>
       color: 'rgba(18, 18, 18, 0.5)',
       textAlign: 'center',
       lineHeight: 16,
+    },
+    activeProPill: {
+      backgroundColor: 'rgba(22, 163, 74, 0.2)',
+      borderWidth: 1,
+      borderColor: '#22c55e',
+      paddingHorizontal: 10,
+      paddingVertical: 4,
+      borderRadius: 999,
+    },
+    activeProPillText: {
+      fontSize: 10,
+      fontWeight: '800',
+      color: '#4ade80',
+      letterSpacing: 0.8,
+    },
+    activeStatusWrap: {
+      paddingHorizontal: 16,
+      paddingTop: 14,
+    },
+    activeStatusCard: {
+      backgroundColor: '#ffffff',
+      borderRadius: 18,
+      padding: 15,
+      borderWidth: 1,
+      borderColor: 'rgba(18, 18, 18, 0.08)',
+    },
+    activeStatusKicker: {
+      fontSize: 10,
+      fontWeight: '700',
+      letterSpacing: 1,
+      color: 'rgba(18, 18, 18, 0.5)',
+      marginBottom: 10,
+    },
+    activeDatesRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+    },
+    activeDateCol: {
+      flex: 1,
+    },
+    activeDateLbl: {
+      fontSize: 10,
+      fontWeight: '700',
+      color: 'rgba(18, 18, 18, 0.48)',
+    },
+    activeDateVal: {
+      fontSize: 15,
+      fontWeight: '800',
+      color: '#121212',
+      marginTop: 2,
+    },
+    activeDateDivider: {
+      width: 1,
+      height: 30,
+      backgroundColor: 'rgba(18, 18, 18, 0.1)',
+      marginHorizontal: 12,
+    },
+    pendingBannerWrap: {
+      paddingHorizontal: 16,
+      paddingTop: 12,
+    },
+    pendingBannerCard: {
+      backgroundColor: '#16161a',
+      borderRadius: 18,
+      padding: 15,
+      borderWidth: 1,
+      borderColor: colors.accent,
+    },
+    pendingKicker: {
+      fontSize: 10,
+      fontWeight: '800',
+      letterSpacing: 1,
+      color: colors.accent,
+    },
+    pendingTitle: {
+      fontSize: 16,
+      fontWeight: '700',
+      color: '#ffffff',
+      marginTop: 4,
+    },
+    pendingSub: {
+      fontSize: 12,
+      color: 'rgba(255, 255, 255, 0.72)',
+      marginTop: 4,
+      lineHeight: 17,
+    },
+    pendingBtnRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 8,
+      marginTop: 12,
+    },
+    pendingVerifyBtn: {
+      flex: 1,
+      backgroundColor: colors.accent,
+      paddingVertical: 10,
+      borderRadius: 10,
+      alignItems: 'center',
+    },
+    pendingVerifyText: {
+      fontSize: 11,
+      fontWeight: '800',
+      color: '#ffffff',
+      letterSpacing: 0.6,
+    },
+    pendingSecondaryBtn: {
+      backgroundColor: 'rgba(255,255,255,0.14)',
+      paddingHorizontal: 12,
+      paddingVertical: 10,
+      borderRadius: 10,
+    },
+    pendingSecondaryText: {
+      fontSize: 11,
+      fontWeight: '700',
+      color: '#ffffff',
+    },
+    pendingDismissBtn: {
+      paddingHorizontal: 10,
+      paddingVertical: 10,
+    },
+    pendingDismissText: {
+      fontSize: 11,
+      fontWeight: '700',
+      color: 'rgba(255,255,255,0.6)',
+    },
+    historyWrap: {
+      paddingHorizontal: 16,
+      paddingTop: 22,
+    },
+    historyCard: {
+      backgroundColor: '#ffffff',
+      borderRadius: 14,
+      padding: 13,
+      marginBottom: 8,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      gap: 10,
+    },
+    historyPlan: {
+      fontSize: 13.5,
+      fontWeight: '700',
+      color: '#121212',
+    },
+    historyMeta: {
+      fontSize: 11,
+      color: 'rgba(18, 18, 18, 0.55)',
+      marginTop: 2,
+    },
+    historyPeriod: {
+      fontSize: 11,
+      color: '#16a34a',
+      fontWeight: '600',
+      marginTop: 3,
+    },
+    historyAmt: {
+      fontSize: 14,
+      fontWeight: '800',
+      color: '#121212',
+    },
+    historyStatus: {
+      fontSize: 10,
+      fontWeight: '800',
+      marginTop: 2,
+      letterSpacing: 0.6,
+    },
+    receiptBackdrop: {
+      flex: 1,
+      backgroundColor: 'rgba(18, 18, 18, 0.55)',
+      justifyContent: 'center',
+      padding: 20,
+    },
+    receiptCard: {
+      backgroundColor: '#ffffff',
+      borderRadius: 22,
+      padding: 20,
+    },
+    receiptKicker: {
+      fontSize: 10,
+      fontWeight: '800',
+      letterSpacing: 1.1,
+      color: colors.accent,
+    },
+    receiptTitle: {
+      fontSize: 19,
+      fontWeight: '700',
+      color: '#121212',
+      marginTop: 4,
+      marginBottom: 14,
+    },
+    receiptBox: {
+      backgroundColor: '#f4f4f6',
+      borderRadius: 14,
+      padding: 14,
+      gap: 8,
+    },
+    receiptRow: {
+      flexDirection: 'row',
+      justifyContent: 'space-between',
+      alignItems: 'center',
+      gap: 10,
+    },
+    receiptLbl: {
+      fontSize: 12,
+      color: 'rgba(18, 18, 18, 0.58)',
+      fontWeight: '600',
+    },
+    receiptVal: {
+      fontSize: 12,
+      color: '#121212',
+      fontWeight: '700',
+      textAlign: 'right',
+      flexShrink: 1,
+    },
+    receiptActions: {
+      flexDirection: 'row',
+      gap: 10,
+      marginTop: 16,
+    },
+    receiptShareBtn: {
+      flex: 1,
+      backgroundColor: colors.accent,
+      borderRadius: 12,
+      paddingVertical: 12,
+      alignItems: 'center',
+    },
+    receiptShareText: {
+      fontSize: 11.5,
+      fontWeight: '800',
+      color: '#ffffff',
+      letterSpacing: 0.6,
+    },
+    receiptCloseBtn: {
+      backgroundColor: '#121212',
+      borderRadius: 12,
+      paddingVertical: 12,
+      paddingHorizontal: 18,
+      alignItems: 'center',
+    },
+    receiptCloseText: {
+      fontSize: 11.5,
+      fontWeight: '800',
+      color: '#ffffff',
+      letterSpacing: 0.6,
     },
   });

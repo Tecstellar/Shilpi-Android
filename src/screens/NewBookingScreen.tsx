@@ -19,6 +19,7 @@ import Svg, { Path, Circle, Polyline, Line } from 'react-native-svg';
 import { ThemeColors } from '../theme/colors';
 import { useTheme } from '../theme/ThemeContext';
 import { useToast } from '../context/ToastContext';
+import { useKeyboardHeight } from '../hooks/useKeyboardHeight';
 import {
   Client,
   PackageGroup,
@@ -26,6 +27,7 @@ import {
   fmt,
   first,
 } from '../data/prototypeData';
+import { FREE_PLAN_LIMITS } from '../utils/subscriptionLimits';
 
 const ScalePressable: React.FC<{
   onPress: () => void;
@@ -154,13 +156,19 @@ interface NewBookingScreenProps {
   clients: Client[];
   packageGroups: PackageGroup[];
   bookings?: Booking[];
+  isPremium?: boolean;
+  clientCount?: number;
+  clientLimit?: number;
+  orderCount?: number;
+  orderLimit?: number;
+  onUpgradeToPro?: () => void;
   initialDay?: number;
   initialMonth?: string;
   initialYear?: number;
   initialClientName?: string;
   draft?: BookingDraft | null;
   onUpdateDraft?: (draft: BookingDraft) => void;
-  onQuickAddClient?: (newClient: { name: string; phone: string }) => Promise<void> | void;
+  onQuickAddClient?: (newClient: { name: string; phone: string }) => Promise<boolean | void> | boolean | void;
   onSaveBooking: (newBooking: Partial<Booking>) => void;
   onGoBack: () => void;
   onStartNewClient: () => void;
@@ -170,6 +178,12 @@ export const NewBookingScreen: React.FC<NewBookingScreenProps> = ({
   clients,
   packageGroups,
   bookings = [],
+  isPremium = false,
+  clientCount,
+  clientLimit = FREE_PLAN_LIMITS.clients,
+  orderCount,
+  orderLimit = FREE_PLAN_LIMITS.orders,
+  onUpgradeToPro,
   initialDay,
   initialMonth,
   initialYear,
@@ -183,8 +197,9 @@ export const NewBookingScreen: React.FC<NewBookingScreenProps> = ({
   const { colors } = useTheme();
   const { showToast } = useToast();
   const styles = useMemo(() => createStyles(colors), [colors]);
-  const { width, fontScale } = useWindowDimensions();
+  const { width, height: windowHeight, fontScale } = useWindowDimensions();
   const insets = useSafeAreaInsets();
+  const keyboardHeight = useKeyboardHeight();
   const isCompact = width < 380 || fontScale > 1.15;
   const boundedWidth = Math.min(width, 680);
   const calendarCellWidth = Math.max(34, Math.floor((boundedWidth - 64) / 7));
@@ -355,7 +370,44 @@ export const NewBookingScreen: React.FC<NewBookingScreenProps> = ({
     setSelectedYear(displayedYear);
   };
 
+  const effectiveClientCount = Math.max(clients.length, clientCount ?? 0);
+  const effectiveOrderCount = Math.max(bookings.length, orderCount ?? 0);
+
+  const openQuickAddClientModal = (prefillName: string) => {
+    if (!isPremium && effectiveClientCount >= clientLimit) {
+      Alert.alert(
+        'Client Limit Reached',
+        `Free plan allows up to ${clientLimit} clients. Please upgrade to Pro to add more clients.`,
+        [
+          { text: 'Not Now', style: 'cancel' },
+          {
+            text: 'Upgrade to Pro',
+            onPress: () => onUpgradeToPro?.(),
+          },
+        ]
+      );
+      return;
+    }
+    setQuickAddName(prefillName);
+    setQuickAddModalVisible(true);
+  };
+
   const handleConfirmQuickAddClient = async () => {
+    if (!isPremium && effectiveClientCount >= clientLimit) {
+      setQuickAddModalVisible(false);
+      Alert.alert(
+        'Client Limit Reached',
+        `Free plan allows up to ${clientLimit} clients. Please upgrade to Pro to add more clients.`,
+        [
+          { text: 'Not Now', style: 'cancel' },
+          {
+            text: 'Upgrade to Pro',
+            onPress: () => onUpgradeToPro?.(),
+          },
+        ]
+      );
+      return;
+    }
     const trimmedName = quickAddName.trim();
     if (!trimmedName) {
       showToast('Please enter client name', 'warning');
@@ -363,7 +415,10 @@ export const NewBookingScreen: React.FC<NewBookingScreenProps> = ({
     }
     const cleanPhone = quickAddPhone.trim();
     if (onQuickAddClient) {
-      await onQuickAddClient({ name: trimmedName, phone: cleanPhone });
+      const ok = await onQuickAddClient({ name: trimmedName, phone: cleanPhone });
+      if (ok === false) {
+        return;
+      }
     }
     setSelectedClient(trimmedName);
     setClientSearchQuery('');
@@ -375,6 +430,20 @@ export const NewBookingScreen: React.FC<NewBookingScreenProps> = ({
   };
 
   const handleSave = () => {
+    if (!isPremium && effectiveOrderCount >= orderLimit) {
+      Alert.alert(
+        'Order Limit Reached',
+        `Free plan allows up to ${orderLimit} orders. Please upgrade to Pro to create an order.`,
+        [
+          { text: 'Not Now', style: 'cancel' },
+          {
+            text: 'Upgrade to Pro',
+            onPress: () => onUpgradeToPro?.(),
+          },
+        ]
+      );
+      return;
+    }
     if (!selectedClient.trim()) {
       showToast('Please select or add a client to save this booking.', 'warning');
       setHighlightClient(true);
@@ -428,9 +497,11 @@ export const NewBookingScreen: React.FC<NewBookingScreenProps> = ({
         style={styles.screen}
         contentContainerStyle={[
           styles.scrollContent,
-          { paddingBottom: Math.max(insets.bottom, 24) + 84 },
+          { paddingBottom: Math.max(insets.bottom + 96, keyboardHeight + 96) },
         ]}
         keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="interactive"
+        automaticallyAdjustKeyboardInsets={true}
         showsVerticalScrollIndicator={false}
       >
         <View style={styles.responsiveInner}>
@@ -440,10 +511,7 @@ export const NewBookingScreen: React.FC<NewBookingScreenProps> = ({
             <Text style={styles.sectionTitle}>CLIENT</Text>
             <TouchableOpacity
               style={styles.newClientHeaderBtn}
-              onPress={() => {
-                setQuickAddName(clientSearchQuery.trim());
-                setQuickAddModalVisible(true);
-              }}
+              onPress={() => openQuickAddClientModal(clientSearchQuery.trim())}
               activeOpacity={0.75}
               hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
             >
@@ -551,10 +619,7 @@ export const NewBookingScreen: React.FC<NewBookingScreenProps> = ({
                   </Text>
                   <TouchableOpacity
                     style={styles.noResultsAddBtn}
-                    onPress={() => {
-                      setQuickAddName(clientSearchQuery.trim());
-                      setQuickAddModalVisible(true);
-                    }}
+                    onPress={() => openQuickAddClientModal(clientSearchQuery.trim())}
                     activeOpacity={0.8}
                   >
                     <PlusSmallVectorIcon />
@@ -1025,56 +1090,83 @@ export const NewBookingScreen: React.FC<NewBookingScreenProps> = ({
       <Modal
         visible={quickAddModalVisible}
         transparent
+        statusBarTranslucent
         animationType="fade"
         onRequestClose={() => setQuickAddModalVisible(false)}
       >
-        <View style={styles.modalBackdrop}>
-          <View style={styles.quickAddModalCard}>
-            <View style={styles.quickAddModalHeader}>
-              <Text style={styles.quickAddModalTitle}>Quick Add Client</Text>
-              <Text style={styles.quickAddModalSub}>All entered booking details remain saved</Text>
-            </View>
+        <View
+          style={[
+            styles.modalBackdrop,
+            {
+              paddingTop: Math.max(insets.top + 12, 20),
+              paddingBottom: keyboardHeight > 0 ? keyboardHeight + 12 : Math.max(insets.bottom + 16, 20),
+            },
+          ]}
+        >
+          <View
+            style={[
+              styles.quickAddModalCard,
+              {
+                maxHeight: Math.max(
+                  260,
+                  windowHeight -
+                    Math.max(insets.top + 12, 20) -
+                    (keyboardHeight > 0 ? keyboardHeight + 12 : Math.max(insets.bottom + 16, 20))
+                ),
+              },
+            ]}
+          >
+            <ScrollView
+              keyboardShouldPersistTaps="handled"
+              showsVerticalScrollIndicator={false}
+              bounces={false}
+            >
+              <View style={styles.quickAddModalHeader}>
+                <Text style={styles.quickAddModalTitle}>Quick Add Client</Text>
+                <Text style={styles.quickAddModalSub}>All entered booking details remain saved</Text>
+              </View>
 
-            <View style={styles.quickAddInputGroup}>
-              <Text style={styles.quickAddLabel}>CLIENT NAME *</Text>
-              <TextInput
-                style={styles.quickAddInput}
-                placeholder="e.g. Priya Sharma"
-                placeholderTextColor="rgba(18, 18, 18, 0.4)"
-                value={quickAddName}
-                onChangeText={setQuickAddName}
-                autoFocus
-              />
-            </View>
+              <View style={styles.quickAddInputGroup}>
+                <Text style={styles.quickAddLabel}>CLIENT NAME *</Text>
+                <TextInput
+                  style={styles.quickAddInput}
+                  placeholder="e.g. Priya Sharma"
+                  placeholderTextColor="rgba(18, 18, 18, 0.4)"
+                  value={quickAddName}
+                  onChangeText={setQuickAddName}
+                  autoFocus
+                />
+              </View>
 
-            <View style={styles.quickAddInputGroup}>
-              <Text style={styles.quickAddLabel}>PHONE NUMBER (OPTIONAL)</Text>
-              <TextInput
-                style={styles.quickAddInput}
-                placeholder="10-digit mobile number"
-                placeholderTextColor="rgba(18, 18, 18, 0.4)"
-                value={quickAddPhone}
-                onChangeText={setQuickAddPhone}
-                keyboardType="phone-pad"
-              />
-            </View>
+              <View style={styles.quickAddInputGroup}>
+                <Text style={styles.quickAddLabel}>PHONE NUMBER (OPTIONAL)</Text>
+                <TextInput
+                  style={styles.quickAddInput}
+                  placeholder="10-digit mobile number"
+                  placeholderTextColor="rgba(18, 18, 18, 0.4)"
+                  value={quickAddPhone}
+                  onChangeText={setQuickAddPhone}
+                  keyboardType="phone-pad"
+                />
+              </View>
 
-            <View style={styles.modalFooterRow}>
-              <TouchableOpacity
-                style={styles.modalCancelBtn}
-                onPress={() => setQuickAddModalVisible(false)}
-                activeOpacity={0.8}
-              >
-                <Text style={styles.modalCancelText}>CANCEL</Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                style={styles.modalConfirmBtn}
-                onPress={handleConfirmQuickAddClient}
-                activeOpacity={0.85}
-              >
-                <Text style={styles.modalConfirmText}>ADD & SELECT</Text>
-              </TouchableOpacity>
-            </View>
+              <View style={styles.modalFooterRow}>
+                <TouchableOpacity
+                  style={styles.modalCancelBtn}
+                  onPress={() => setQuickAddModalVisible(false)}
+                  activeOpacity={0.8}
+                >
+                  <Text style={styles.modalCancelText}>CANCEL</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={styles.modalConfirmBtn}
+                  onPress={handleConfirmQuickAddClient}
+                  activeOpacity={0.85}
+                >
+                  <Text style={styles.modalConfirmText}>ADD & SELECT</Text>
+                </TouchableOpacity>
+              </View>
+            </ScrollView>
           </View>
         </View>
       </Modal>

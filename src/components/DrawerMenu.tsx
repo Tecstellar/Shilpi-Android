@@ -11,15 +11,17 @@ import {
   Easing,
   Image,
   ScrollView,
+  useWindowDimensions,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import Svg, { Path, Circle, Rect, Line } from 'react-native-svg';
 import { fmt } from '../data/prototypeData';
 import { ThemeColors } from '../theme/colors';
 import { useTheme } from '../theme/ThemeContext';
 
-const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get('window');
-const DRAWER_WIDTH = Math.min(SCREEN_WIDTH * 0.84, 335);
+const { width: INITIAL_SCREEN_WIDTH } = Dimensions.get('window');
+const DRAWER_WIDTH = Math.min(INITIAL_SCREEN_WIDTH * 0.85, 336);
 
 interface DrawerMenuProps {
   isOpen: boolean;
@@ -214,11 +216,15 @@ export const DrawerMenu: React.FC<DrawerMenuProps> = ({
   isPremium = false,
 }) => {
   const { colors } = useTheme();
+  const { width: windowWidth, height: windowHeight } = useWindowDimensions();
+  const insets = useSafeAreaInsets();
+  const drawerWidth = Math.min(windowWidth * 0.85, 336);
+  const isCompactDevice = windowWidth < 360 || windowHeight < 680;
   const styles = useMemo(() => createStyles(colors), [colors]);
   const [isVisible, setIsVisible] = useState(isOpen);
 
   // GSAP-style physics controllers
-  const animX = useRef(new Animated.Value(-DRAWER_WIDTH)).current;
+  const animX = useRef(new Animated.Value(-drawerWidth)).current;
   const animFade = useRef(new Animated.Value(0)).current;
 
   // Staggered child entrance animations
@@ -302,7 +308,7 @@ export const DrawerMenu: React.FC<DrawerMenuProps> = ({
     } else if (isVisible) {
       Animated.parallel([
         Animated.timing(animX, {
-          toValue: -DRAWER_WIDTH,
+          toValue: -drawerWidth,
           duration: 200,
           easing: Easing.in(Easing.cubic),
           useNativeDriver: true,
@@ -316,12 +322,12 @@ export const DrawerMenu: React.FC<DrawerMenuProps> = ({
         setIsVisible(false);
       });
     }
-  }, [isOpen]);
+  }, [isOpen, drawerWidth]);
 
   const handleCloseWithAction = (action?: () => void) => {
     Animated.parallel([
       Animated.timing(animX, {
-        toValue: -DRAWER_WIDTH,
+        toValue: -drawerWidth,
         duration: 200,
         easing: Easing.in(Easing.cubic),
         useNativeDriver: true,
@@ -355,13 +361,21 @@ export const DrawerMenu: React.FC<DrawerMenuProps> = ({
         style={[
           styles.drawerContainer,
           {
+            width: drawerWidth,
             transform: [{ translateX: animX }],
           },
         ]}
       >
         <ScrollView
           style={{ flex: 1 }}
-          contentContainerStyle={styles.nonScrollableBody}
+          contentContainerStyle={[
+            styles.nonScrollableBody,
+            {
+              paddingTop: Math.max(insets.top + 10, isCompactDevice ? 18 : 26),
+              paddingBottom: Math.max(insets.bottom + 14, 18),
+              paddingHorizontal: isCompactDevice ? 12 : 15,
+            },
+          ]}
           showsVerticalScrollIndicator={false}
           bounces={false}
         >
@@ -706,7 +720,9 @@ export const DrawerMenu: React.FC<DrawerMenuProps> = ({
               onPress={() => handleCloseWithAction(() => onNavigate('settings'))}
             >
               <ProfileIcon />
-              <Text style={styles.utilityTextWhite}>My Profile</Text>
+              <Text style={styles.utilityTextWhite} numberOfLines={1} adjustsFontSizeToFit>
+                My Profile
+              </Text>
             </AnimatedTouchableCard>
 
             {/* Settings */}
@@ -715,16 +731,20 @@ export const DrawerMenu: React.FC<DrawerMenuProps> = ({
               onPress={() => handleCloseWithAction(() => onNavigate('settings'))}
             >
               <SettingsIcon />
-              <Text style={styles.utilityTextWhite}>Settings</Text>
+              <Text style={styles.utilityTextWhite} numberOfLines={1} adjustsFontSizeToFit>
+                Settings
+              </Text>
             </AnimatedTouchableCard>
 
             {/* Logout */}
             <AnimatedTouchableCard
-              style={styles.utilityCard}
+              style={[styles.utilityCard, styles.utilityCardLogout]}
               onPress={() => handleCloseWithAction(() => onLogout())}
             >
               <LogoutIcon />
-              <Text style={styles.utilityTextRed}>Logout</Text>
+              <Text style={styles.utilityTextRed} numberOfLines={1} adjustsFontSizeToFit>
+                Logout
+              </Text>
             </AnimatedTouchableCard>
           </Animated.View>
 
@@ -1070,18 +1090,25 @@ const createStyles = (colors: ThemeColors) =>
   utilityRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
-    gap: 7,
+    gap: 8,
+    marginTop: 6,
     marginBottom: 4,
   },
   utilityCard: {
     flex: 1,
-    backgroundColor: '#16161a',
-    borderRadius: 12,
+    minHeight: 54,
+    backgroundColor: '#16161c',
+    borderRadius: 13,
     borderWidth: 1,
-    borderColor: '#232328',
-    paddingVertical: 8,
+    borderColor: 'rgba(255, 255, 255, 0.1)',
+    paddingVertical: 9,
+    paddingHorizontal: 6,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  utilityCardLogout: {
+    backgroundColor: '#1d1015',
+    borderColor: 'rgba(255, 77, 109, 0.32)',
   },
   utilityTextWhite: {
     color: '#ffffff',

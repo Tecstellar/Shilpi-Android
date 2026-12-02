@@ -5,18 +5,22 @@ import {
   StyleSheet,
   ScrollView,
   TouchableOpacity,
+  Pressable,
   TextInput,
   Modal,
   TouchableWithoutFeedback,
   Alert,
   KeyboardAvoidingView,
   Platform,
+  useWindowDimensions,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Circle, Path } from 'react-native-svg';
 import { ThemeColors } from '../theme/colors';
 import { useTheme } from '../theme/ThemeContext';
 import { PackageGroup, PackageItem, fmt } from '../data/prototypeData';
 import { ShilpiEditVectorIcon } from '../components/ShilpiEditVectorIcon';
+import { useKeyboardHeight } from '../hooks/useKeyboardHeight';
 
 // 3-dot Vertical Menu Icon for Service Items
 const MoreVerticalVectorIcon = ({ color = 'rgba(18, 18, 18, 0.45)' }: { color?: string }) => (
@@ -86,6 +90,9 @@ export const PackagesScreen: React.FC<PackagesScreenProps> = ({
   onGoBack,
 }) => {
   const { colors } = useTheme();
+  const { height: windowHeight } = useWindowDimensions();
+  const insets = useSafeAreaInsets();
+  const keyboardHeight = useKeyboardHeight();
   const styles = useMemo(() => createStyles(colors), [colors]);
 
   // Slider State for Add Mode: 'category' | 'service' | null
@@ -233,7 +240,16 @@ export const PackagesScreen: React.FC<PackagesScreenProps> = ({
   };
 
   return (
-    <ScrollView style={styles.screen} contentContainerStyle={styles.scrollContent} keyboardShouldPersistTaps="handled">
+    <ScrollView
+      style={styles.screen}
+      contentContainerStyle={[
+        styles.scrollContent,
+        { paddingBottom: Math.max(40, keyboardHeight + 48) },
+      ]}
+      keyboardShouldPersistTaps="handled"
+      keyboardDismissMode="interactive"
+      automaticallyAdjustKeyboardInsets={true}
+    >
       {/* Segmented Slider Pill Switcher for Add Category & Add Service (No Plus Buttons) */}
       <View style={styles.sliderWrapper}>
         <View style={styles.sliderPillBar}>
@@ -575,90 +591,111 @@ export const PackagesScreen: React.FC<PackagesScreenProps> = ({
       <Modal
         visible={!!editTarget}
         transparent
+        statusBarTranslucent
         animationType="fade"
         onRequestClose={() => setEditTarget(null)}
       >
-        <KeyboardAvoidingView
-          style={styles.modalBackdrop}
-          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        <View
+          style={[
+            styles.modalBackdrop,
+            {
+              paddingTop: Math.max(insets.top + 12, 20),
+              paddingBottom: keyboardHeight > 0 ? keyboardHeight + 10 : Math.max(insets.bottom + 14, 16),
+            },
+          ]}
         >
-          <TouchableWithoutFeedback onPress={() => setEditTarget(null)}>
-            <View style={styles.modalBackdropInner}>
-              <TouchableWithoutFeedback>
-                <View style={styles.dialogCard}>
-                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 4 }}>
-                    <ShilpiEditVectorIcon color="#e8276b" size={16} />
-                    <Text style={styles.dialogKicker}>EDIT PACKAGE</Text>
-                  </View>
-                  <Text style={styles.dialogTitle}>Update Service Details</Text>
+          <Pressable style={StyleSheet.absoluteFill} onPress={() => setEditTarget(null)} />
+          <View style={styles.modalBackdropInner}>
+            <View
+              style={[
+                styles.dialogCard,
+                {
+                  maxHeight: Math.max(
+                    260,
+                    windowHeight -
+                      Math.max(insets.top + 12, 20) -
+                      (keyboardHeight > 0 ? keyboardHeight + 10 : Math.max(insets.bottom + 14, 16))
+                  ),
+                },
+              ]}
+            >
+              <ScrollView
+                keyboardShouldPersistTaps="handled"
+                showsVerticalScrollIndicator={false}
+                bounces={false}
+              >
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 4 }}>
+                  <ShilpiEditVectorIcon color="#e8276b" size={16} />
+                  <Text style={styles.dialogKicker}>EDIT PACKAGE</Text>
+                </View>
+                <Text style={styles.dialogTitle}>Update Service Details</Text>
 
-                  <View style={styles.field}>
-                    <Text style={styles.fieldLabel}>Category</Text>
-                    <View style={styles.groupSelectorRow}>
-                      {packageGroups.map((g) => {
-                        const isSel = editCategory === g.name;
-                        return (
-                          <TouchableOpacity
-                            key={g.name}
+                <View style={styles.field}>
+                  <Text style={styles.fieldLabel}>Category</Text>
+                  <View style={styles.groupSelectorRow}>
+                    {packageGroups.map((g) => {
+                      const isSel = editCategory === g.name;
+                      return (
+                        <TouchableOpacity
+                          key={g.name}
+                          style={[
+                            styles.groupSelectorPill,
+                            isSel && styles.groupSelectorPillActive,
+                          ]}
+                          onPress={() => setEditCategory(g.name)}
+                        >
+                          <Text
                             style={[
-                              styles.groupSelectorPill,
-                              isSel && styles.groupSelectorPillActive,
+                              styles.groupSelectorText,
+                              isSel && styles.groupSelectorTextActive,
                             ]}
-                            onPress={() => setEditCategory(g.name)}
                           >
-                            <Text
-                              style={[
-                                styles.groupSelectorText,
-                                isSel && styles.groupSelectorTextActive,
-                              ]}
-                            >
-                              {g.name}
-                            </Text>
-                          </TouchableOpacity>
-                        );
-                      })}
-                    </View>
-                  </View>
-
-                  <View style={styles.field}>
-                    <Text style={styles.fieldLabel}>Package Name</Text>
-                    <TextInput
-                      style={styles.input}
-                      value={editName}
-                      onChangeText={setEditName}
-                      placeholder="Package title"
-                      placeholderTextColor="rgba(18, 18, 18, 0.4)"
-                    />
-                  </View>
-
-                  <View style={styles.field}>
-                    <Text style={styles.fieldLabel}>Price (₹)</Text>
-                    <TextInput
-                      style={styles.input}
-                      keyboardType="numeric"
-                      value={editPrice}
-                      onChangeText={setEditPrice}
-                      placeholder="Price"
-                      placeholderTextColor="rgba(18, 18, 18, 0.4)"
-                    />
-                  </View>
-
-                  <View style={styles.formBtnRow}>
-                    <TouchableOpacity
-                      style={styles.cancelBtn}
-                      onPress={() => setEditTarget(null)}
-                    >
-                      <Text style={styles.cancelBtnText}>CANCEL</Text>
-                    </TouchableOpacity>
-                    <TouchableOpacity style={styles.saveServiceBtn} onPress={handleSaveEdit}>
-                      <Text style={styles.saveServiceBtnText}>SAVE CHANGES</Text>
-                    </TouchableOpacity>
+                            {g.name}
+                          </Text>
+                        </TouchableOpacity>
+                      );
+                    })}
                   </View>
                 </View>
-              </TouchableWithoutFeedback>
+
+                <View style={styles.field}>
+                  <Text style={styles.fieldLabel}>Package Name</Text>
+                  <TextInput
+                    style={styles.input}
+                    value={editName}
+                    onChangeText={setEditName}
+                    placeholder="Package title"
+                    placeholderTextColor="rgba(18, 18, 18, 0.4)"
+                  />
+                </View>
+
+                <View style={styles.field}>
+                  <Text style={styles.fieldLabel}>Price (₹)</Text>
+                  <TextInput
+                    style={styles.input}
+                    keyboardType="numeric"
+                    value={editPrice}
+                    onChangeText={setEditPrice}
+                    placeholder="Price"
+                    placeholderTextColor="rgba(18, 18, 18, 0.4)"
+                  />
+                </View>
+
+                <View style={styles.formBtnRow}>
+                  <TouchableOpacity
+                    style={styles.cancelBtn}
+                    onPress={() => setEditTarget(null)}
+                  >
+                    <Text style={styles.cancelBtnText}>CANCEL</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity style={styles.saveServiceBtn} onPress={handleSaveEdit}>
+                    <Text style={styles.saveServiceBtnText}>SAVE CHANGES</Text>
+                  </TouchableOpacity>
+                </View>
+              </ScrollView>
             </View>
-          </TouchableWithoutFeedback>
-        </KeyboardAvoidingView>
+          </View>
+        </View>
       </Modal>
 
       {/* =========================================================================
@@ -850,54 +887,75 @@ export const PackagesScreen: React.FC<PackagesScreenProps> = ({
       <Modal
         visible={renameCategoryModalOpen}
         transparent
+        statusBarTranslucent
         animationType="fade"
         onRequestClose={() => setRenameCategoryModalOpen(false)}
       >
-        <KeyboardAvoidingView
-          style={styles.modalBackdrop}
-          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        <View
+          style={[
+            styles.modalBackdrop,
+            {
+              paddingTop: Math.max(insets.top + 12, 20),
+              paddingBottom: keyboardHeight > 0 ? keyboardHeight + 10 : Math.max(insets.bottom + 14, 16),
+            },
+          ]}
         >
-          <TouchableWithoutFeedback onPress={() => setRenameCategoryModalOpen(false)}>
-            <View style={styles.modalBackdropInner}>
-              <TouchableWithoutFeedback>
-                <View style={styles.dialogCard}>
-                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 4 }}>
-                    <ShilpiEditVectorIcon color="#e8276b" size={16} />
-                    <Text style={styles.dialogKicker}>RENAME CATEGORY</Text>
-                  </View>
-                  <Text style={styles.dialogTitle}>Edit Category Name</Text>
-
-                  <View style={styles.field}>
-                    <Text style={styles.fieldLabel}>New Name</Text>
-                    <TextInput
-                      style={styles.input}
-                      value={renameCategoryInput}
-                      onChangeText={setRenameCategoryInput}
-                      placeholder="Category name"
-                      placeholderTextColor="rgba(18, 18, 18, 0.4)"
-                      autoFocus
-                    />
-                  </View>
-
-                  <View style={styles.formBtnRow}>
-                    <TouchableOpacity
-                      style={styles.cancelBtn}
-                      onPress={() => setRenameCategoryModalOpen(false)}
-                    >
-                      <Text style={styles.cancelBtnText}>CANCEL</Text>
-                    </TouchableOpacity>
-                    <TouchableOpacity
-                      style={styles.saveServiceBtn}
-                      onPress={handleSaveCategoryRename}
-                    >
-                      <Text style={styles.saveServiceBtnText}>SAVE</Text>
-                    </TouchableOpacity>
-                  </View>
+          <Pressable style={StyleSheet.absoluteFill} onPress={() => setRenameCategoryModalOpen(false)} />
+          <View style={styles.modalBackdropInner}>
+            <View
+              style={[
+                styles.dialogCard,
+                {
+                  maxHeight: Math.max(
+                    220,
+                    windowHeight -
+                      Math.max(insets.top + 12, 20) -
+                      (keyboardHeight > 0 ? keyboardHeight + 10 : Math.max(insets.bottom + 14, 16))
+                  ),
+                },
+              ]}
+            >
+              <ScrollView
+                keyboardShouldPersistTaps="handled"
+                showsVerticalScrollIndicator={false}
+                bounces={false}
+              >
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 4 }}>
+                  <ShilpiEditVectorIcon color="#e8276b" size={16} />
+                  <Text style={styles.dialogKicker}>RENAME CATEGORY</Text>
                 </View>
-              </TouchableWithoutFeedback>
+                <Text style={styles.dialogTitle}>Edit Category Name</Text>
+
+                <View style={styles.field}>
+                  <Text style={styles.fieldLabel}>New Name</Text>
+                  <TextInput
+                    style={styles.input}
+                    value={renameCategoryInput}
+                    onChangeText={setRenameCategoryInput}
+                    placeholder="Category name"
+                    placeholderTextColor="rgba(18, 18, 18, 0.4)"
+                    autoFocus
+                  />
+                </View>
+
+                <View style={styles.formBtnRow}>
+                  <TouchableOpacity
+                    style={styles.cancelBtn}
+                    onPress={() => setRenameCategoryModalOpen(false)}
+                  >
+                    <Text style={styles.cancelBtnText}>CANCEL</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    style={styles.saveServiceBtn}
+                    onPress={handleSaveCategoryRename}
+                  >
+                    <Text style={styles.saveServiceBtnText}>SAVE</Text>
+                  </TouchableOpacity>
+                </View>
+              </ScrollView>
             </View>
-          </TouchableWithoutFeedback>
-        </KeyboardAvoidingView>
+          </View>
+        </View>
       </Modal>
 
       {/* =========================================================================

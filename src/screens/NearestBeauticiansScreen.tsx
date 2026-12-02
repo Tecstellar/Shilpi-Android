@@ -15,8 +15,10 @@ import {
   Easing,
   ActivityIndicator,
   Alert,
+  useWindowDimensions,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useKeyboardHeight } from '../hooks/useKeyboardHeight';
 import * as Location from 'expo-location';
 import * as Haptics from 'expo-haptics';
 import Svg, {
@@ -191,6 +193,8 @@ interface NearestBeauticiansScreenProps {
 
 export const NearestBeauticiansScreen: React.FC<NearestBeauticiansScreenProps> = ({ onGoBack }) => {
   const insets = useSafeAreaInsets();
+  const { height: windowHeight } = useWindowDimensions();
+  const keyboardHeight = useKeyboardHeight();
   const { showToast } = useToast();
 
   // Mode: 'map' (default interactive Google map) | 'list' (clean luxury list)
@@ -737,8 +741,12 @@ export const NearestBeauticiansScreen: React.FC<NearestBeauticiansScreenProps> =
         <ScrollView
           contentContainerStyle={[
             styles.listContainer,
-            { paddingTop: insets.top + 55 + 16 },
+            {
+              paddingTop: insets.top + 55 + 16,
+              paddingBottom: Math.max(insets.bottom + 40, keyboardHeight + 40),
+            },
           ]}
+          keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
         >
           {/* Dedicated Pincode Filter Bar */}
@@ -887,11 +895,37 @@ export const NearestBeauticiansScreen: React.FC<NearestBeauticiansScreenProps> =
       <Modal
         visible={locationChoiceModalOpen}
         transparent
+        statusBarTranslucent
         animationType="fade"
         onRequestClose={() => setLocationChoiceModalOpen(false)}
       >
-        <View style={styles.modalBackdrop}>
-          <View style={styles.locationChoiceCard}>
+        <View
+          style={[
+            styles.modalBackdrop,
+            {
+              paddingTop: Math.max(insets.top + 12, 20),
+              paddingBottom: keyboardHeight > 0 ? keyboardHeight + 10 : Math.max(insets.bottom + 14, 16),
+            },
+          ]}
+        >
+          <View
+            style={[
+              styles.locationChoiceCard,
+              {
+                maxHeight: Math.max(
+                  260,
+                  windowHeight -
+                    Math.max(insets.top + 12, 20) -
+                    (keyboardHeight > 0 ? keyboardHeight + 10 : Math.max(insets.bottom + 14, 16))
+                ),
+              },
+            ]}
+          >
+            <ScrollView
+              keyboardShouldPersistTaps="handled"
+              showsVerticalScrollIndicator={false}
+              bounces={false}
+            >
             {/* Top Close Button */}
             <TouchableOpacity
               style={styles.modalTopCloseBtn}
@@ -955,6 +989,7 @@ export const NearestBeauticiansScreen: React.FC<NearestBeauticiansScreenProps> =
                 <ArrowRightVector color="#ffffff" size={15} />
               </TouchableOpacity>
             </View>
+            </ScrollView>
           </View>
         </View>
       </Modal>

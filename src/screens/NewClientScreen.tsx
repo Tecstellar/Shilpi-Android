@@ -16,6 +16,7 @@ import {
   FlatList,
   ActivityIndicator,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as ImagePicker from 'expo-image-picker';
 import {
   Contact,
@@ -28,11 +29,17 @@ import { ThemeColors } from '../theme/colors';
 import { useTheme } from '../theme/ThemeContext';
 import { Client, normalizePhoneKey } from '../data/prototypeData';
 import { PhotoPickerModal } from '../components/PhotoPickerModal';
+import { FREE_PLAN_LIMITS } from '../utils/subscriptionLimits';
+import { useKeyboardHeight } from '../hooks/useKeyboardHeight';
 
 interface NewClientScreenProps {
   existingClients?: Client[];
+  isPremium?: boolean;
+  clientCount?: number;
+  clientLimit?: number;
+  onUpgradeToPro?: () => void;
   onSaveClient: (client: Partial<Client>, thenCreateBooking?: boolean) => Promise<void> | void;
-  onImportContacts?: (contacts: { name: string; phone: string }[]) => Promise<void>;
+  onImportContacts?: (contacts: { name: string; phone: string }[]) => Promise<boolean | void>;
   onGoBack: () => void;
 }
 
@@ -172,12 +179,40 @@ const AnimatedActionButton: React.FC<{
 
 export const NewClientScreen: React.FC<NewClientScreenProps> = ({
   existingClients = [],
+  isPremium = false,
+  clientCount,
+  clientLimit = FREE_PLAN_LIMITS.clients,
+  onUpgradeToPro,
   onSaveClient,
   onImportContacts,
   onGoBack,
 }) => {
   const { colors } = useTheme();
   const styles = useMemo(() => createStyles(colors), [colors]);
+  const insets = useSafeAreaInsets();
+  const keyboardHeight = useKeyboardHeight();
+  const effectiveClientCount = Math.max(existingClients.length, clientCount ?? 0);
+  const remainingClientSlots = isPremium
+    ? Number.POSITIVE_INFINITY
+    : Math.max(0, clientLimit - effectiveClientCount);
+
+  const promptClientUpgrade = (customMessage?: string) => {
+    Alert.alert(
+      'Upgrade to Pro',
+      customMessage ||
+        `Free plan allows up to ${clientLimit} clients (import or manual). Please upgrade to Pro to add more clients.`,
+      [
+        { text: 'Not Now', style: 'cancel' },
+        {
+          text: 'Upgrade to Pro',
+          onPress: () => {
+            setContactsModalOpen(false);
+            onUpgradeToPro?.();
+          },
+        },
+      ]
+    );
+  };
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
   const [notes, setNotes] = useState('');
@@ -273,6 +308,12 @@ export const NewClientScreen: React.FC<NewClientScreenProps> = ({
   };
 
   const handleOpenContactsPicker = async () => {
+    if (!isPremium && remainingClientSlots <= 0) {
+      promptClientUpgrade(
+        `Free plan limit of ${clientLimit} clients reached. Please upgrade to Pro to import more contacts.`
+      );
+      return;
+    }
     try {
       setLoadingContacts(true);
       const { status } = await requestContactsPermissionsAsync();
@@ -353,8 +394,17 @@ export const NewClientScreen: React.FC<NewClientScreenProps> = ({
       );
       return;
     }
+    const alreadySelected = selectedContactIds.includes(item.id);
+    if (!alreadySelected && !isPremium && selectedContactIds.length >= remainingClientSlots) {
+      promptClientUpgrade(
+        remainingClientSlots === 0
+          ? `Free plan limit of ${clientLimit} clients reached. Please upgrade to Pro to import more contacts.`
+          : `You have ${effectiveClientCount}/${clientLimit} clients on the Free plan. You can select up to ${remainingClientSlots} more contact${remainingClientSlots === 1 ? '' : 's'}, or upgrade to Pro for unlimited clients.`
+      );
+      return;
+    }
     setSelectedContactIds((prev) =>
-      prev.includes(item.id) ? prev.filter((id) => id !== item.id) : [...prev, item.id]
+      alreadySelected ? prev.filter((id) => id !== item.id) : [...prev, item.id]
     );
   };
 
@@ -393,22 +443,38 @@ export const NewClientScreen: React.FC<NewClientScreenProps> = ({
 
     if (payload.length === 0) return;
 
+    if (!isPremium && payload.length > remainingClientSlots) {
+      promptClientUpgrade(
+        remainingClientSlots === 0
+          ? `Free plan limit of ${clientLimit} clients reached. Please upgrade to Pro to import more contacts.`
+          : `You have ${effectiveClientCount}/${clientLimit} clients on the Free plan. You can only import ${remainingClientSlots} more contact${remainingClientSlots === 1 ? '' : 's'}, or upgrade to Pro for unlimited clients.`
+      );
+      return;
+    }
+
     setImportingContacts(true);
     try {
+      let importedOk: boolean | void = true;
       if (onImportContacts) {
-        await onImportContacts(payload);
+        importedOk = await onImportContacts(payload);
       } else {
         for (const entry of payload) {
           await onSaveClient({ name: entry.name, phone: entry.phone }, false);
         }
       }
-      setContactsModalOpen(false);
+      if (importedOk !== false) {
+        setContactsModalOpen(false);
+      }
     } finally {
       setImportingContacts(false);
     }
   };
 
   const handleSave = (thenCreateBooking: boolean = false) => {
+    if (!isPremium && remainingClientSlots <= 0) {
+      promptClientUpgrade();
+      return;
+    }
     if (!name.trim()) {
       setValidationError('name');
       return;
@@ -459,13 +525,24 @@ export const NewClientScreen: React.FC<NewClientScreenProps> = ({
     >
       <ScrollView
         style={styles.screen}
-        contentContainerStyle={styles.scrollContent}
+        contentContainerStyle={[
+          styles.scrollContent,
+          { paddingBottom: Math.max(insets.bottom + 40, keyboardHeight + 48) },
+        ]}
+        keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="interactive"
+        automaticallyAdjustKeyboardInsets={true}
         showsVerticalScrollIndicator={false}
       >
         {/* 1. Header Card */}
         <View style={styles.inkHeaderCard}>
           <Text style={styles.kicker}>NEW CLIENT</Text>
           <Text style={styles.title}>Add to my client book</Text>
+          {!isPremium && (
+            <Text style={{ fontSize: 11.5, color: 'rgba(255,255,255,0.7)', marginTop: 6, fontWeight: '600' }}>
+              Free Plan · {effectiveClientCount} / {clientLimit} clients used ({remainingClientSlots} left)
+            </Text>
+          )}
         </View>
 
         {/* 1b. Import from Phone Contacts Card (above manual form) */}
@@ -718,7 +795,15 @@ export const NewClientScreen: React.FC<NewClientScreenProps> = ({
         animationType="slide"
         onRequestClose={() => setContactsModalOpen(false)}
       >
-        <View style={styles.contactsModalRoot}>
+        <View
+          style={[
+            styles.contactsModalRoot,
+            {
+              paddingTop: Math.max(insets.top + 8, 16),
+              paddingBottom: keyboardHeight > 0 ? keyboardHeight : insets.bottom,
+            },
+          ]}
+        >
           <View style={styles.contactsModalHeader}>
             <View style={{ flex: 1 }}>
               <Text style={styles.contactsModalEyebrow}>PHONE CONTACTS</Text>
@@ -750,6 +835,7 @@ export const NewClientScreen: React.FC<NewClientScreenProps> = ({
                 c.rawPhone.includes(contactSearch)
             )}
             keyExtractor={(item) => item.id}
+            keyboardShouldPersistTaps="handled"
             contentContainerStyle={styles.contactsListContent}
             ListEmptyComponent={
               <View style={styles.contactsEmptyWrap}>
@@ -805,9 +891,16 @@ export const NewClientScreen: React.FC<NewClientScreenProps> = ({
           />
 
           <View style={styles.contactsFooterBar}>
-            <Text style={styles.contactsSelectedCount}>
-              {selectedContactIds.length} selected
-            </Text>
+            <View>
+              <Text style={styles.contactsSelectedCount}>
+                {selectedContactIds.length} selected
+              </Text>
+              {!isPremium && (
+                <Text style={{ fontSize: 11, color: 'rgba(18,18,18,0.55)', fontWeight: '600', marginTop: 2 }}>
+                  Free plan: {remainingClientSlots} of {clientLimit} slots left
+                </Text>
+              )}
+            </View>
             <TouchableOpacity
               style={[
                 styles.contactsImportConfirmBtn,

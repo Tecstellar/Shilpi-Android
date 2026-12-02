@@ -9,12 +9,16 @@ import {
   ActivityIndicator,
   Alert,
   Image,
+  KeyboardAvoidingView,
+  Platform,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import Svg, { Path } from 'react-native-svg';
 import { apiClient } from '../services/apiClient';
 import { ThemeColors } from '../theme/colors';
 import { useTheme } from '../theme/ThemeContext';
+import { useKeyboardHeight } from '../hooks/useKeyboardHeight';
 
 const CheckVectorIcon = () => {
   const { colors } = useTheme();
@@ -56,6 +60,8 @@ const INITIAL_PACKAGES: ServiceItem[] = [
 
 export const OnboardingWizardScreen: React.FC<OnboardingWizardScreenProps> = ({ phone, onCompleted }) => {
   const { colors } = useTheme();
+  const insets = useSafeAreaInsets();
+  const keyboardHeight = useKeyboardHeight();
   const styles = useMemo(() => createStyles(colors), [colors]);
   const [currentStep, setCurrentStep] = useState<1 | 2 | 3 | 4>(1);
 
@@ -130,9 +136,12 @@ export const OnboardingWizardScreen: React.FC<OnboardingWizardScreenProps> = ({ 
   const progressPercent = currentStep === 1 ? '25%' : currentStep === 2 ? '50%' : currentStep === 3 ? '75%' : '100%';
 
   return (
-    <View style={styles.screen}>
+    <KeyboardAvoidingView
+      style={styles.screen}
+      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+    >
       {/* Black Header with Progress Bar */}
-      <View style={styles.headerBlack}>
+      <View style={[styles.headerBlack, { paddingTop: Math.max(insets.top + 14, 42) }]}>
         <View style={styles.kickerRow}>
           <Text style={styles.kickerText}>STEP {currentStep} OF 4</Text>
           <Text style={styles.percentText}>{progressPercent} COMPLETE</Text>
@@ -156,7 +165,17 @@ export const OnboardingWizardScreen: React.FC<OnboardingWizardScreenProps> = ({ 
         </Text>
       </View>
 
-      <ScrollView contentContainerStyle={styles.scrollBody} bounces={false}>
+      <ScrollView
+        contentContainerStyle={[
+          styles.scrollBody,
+          { paddingBottom: Math.max(36, keyboardHeight + 36) },
+        ]}
+        keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="interactive"
+        automaticallyAdjustKeyboardInsets={true}
+        showsVerticalScrollIndicator={false}
+        bounces={false}
+      >
         {/* STEP 1: BUSINESS TYPE */}
         {currentStep === 1 && (
           <View style={styles.stepContainer}>
@@ -343,7 +362,7 @@ export const OnboardingWizardScreen: React.FC<OnboardingWizardScreenProps> = ({ 
       </ScrollView>
 
       {/* Persistent Bottom Action Bar */}
-      <View style={styles.bottomBar}>
+      <View style={[styles.bottomBar, { paddingBottom: Math.max(insets.bottom + 14, 20) }]}>
         {currentStep < 4 ? (
           <TouchableOpacity
             style={styles.primaryCtaBtn}
@@ -365,7 +384,7 @@ export const OnboardingWizardScreen: React.FC<OnboardingWizardScreenProps> = ({ 
           </TouchableOpacity>
         )}
       </View>
-    </View>
+    </KeyboardAvoidingView>
   );
 };
 

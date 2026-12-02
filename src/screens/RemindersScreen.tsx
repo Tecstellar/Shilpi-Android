@@ -11,6 +11,7 @@ import {
   KeyboardAvoidingView,
   Platform,
   Animated,
+  useWindowDimensions,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Path, Circle } from 'react-native-svg';
@@ -22,6 +23,7 @@ import {
   openWhatsAppDirect,
   getGeneralReminderMessage,
 } from '../utils/whatsappHelper';
+import { useKeyboardHeight } from '../hooks/useKeyboardHeight';
 
 const WhatsAppIcon = ({ color = '#25D366', size = 16 }: { color?: string; size?: number }) => (
   <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
@@ -391,7 +393,9 @@ export const RemindersScreen: React.FC<RemindersScreenProps> = ({
 }) => {
   const { colors } = useTheme();
   const styles = useMemo(() => createStyles(colors), [colors]);
+  const { height: windowHeight } = useWindowDimensions();
   const insets = useSafeAreaInsets();
+  const keyboardHeight = useKeyboardHeight();
   const [modalOpen, setModalOpen] = useState(false);
   const [toastText, setToastText] = useState<string>('');
   const [lastToggledId, setLastToggledId] = useState<string | null>(null);
@@ -987,20 +991,34 @@ export const RemindersScreen: React.FC<RemindersScreenProps> = ({
       <Modal
         visible={modalOpen}
         transparent
+        statusBarTranslucent
         animationType="slide"
         onRequestClose={() => {
           setModalOpen(false);
           resetForm();
         }}
       >
-        <KeyboardAvoidingView
-          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-          style={styles.modalOverlay}
+        <View
+          style={[
+            styles.modalOverlay,
+            {
+              paddingTop: Math.max(insets.top + 12, 24),
+              paddingBottom: keyboardHeight > 0 ? keyboardHeight + 4 : 0,
+            },
+          ]}
         >
           <View
             style={[
               styles.modalSheet,
-              { paddingBottom: Math.max(insets.bottom, 16) },
+              {
+                paddingBottom: keyboardHeight > 0 ? 12 : Math.max(insets.bottom, 16),
+                maxHeight: Math.max(
+                  280,
+                  windowHeight -
+                    Math.max(insets.top + 12, 24) -
+                    (keyboardHeight > 0 ? keyboardHeight + 4 : 0)
+                ),
+              },
             ]}
           >
             <View style={styles.handleBar} />
@@ -1355,7 +1373,7 @@ export const RemindersScreen: React.FC<RemindersScreenProps> = ({
               </View>
             </ScrollView>
           </View>
-        </KeyboardAvoidingView>
+        </View>
       </Modal>
     </>
   );

@@ -15,6 +15,7 @@ import {
   Platform,
   useWindowDimensions,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as ImagePicker from 'expo-image-picker';
 import * as Sharing from 'expo-sharing';
@@ -26,6 +27,8 @@ import { apiClient } from '../services/apiClient';
 import { PhotoPickerModal } from '../components/PhotoPickerModal';
 import { Booking } from '../data/prototypeData';
 import { ShilpiEditVectorIcon } from '../components/ShilpiEditVectorIcon';
+import { FREE_PLAN_LIMITS } from '../utils/subscriptionLimits';
+import { useKeyboardHeight } from '../hooks/useKeyboardHeight';
 
 // ----------------- Bespoke SVG Icons ----------------- //
 
@@ -162,6 +165,11 @@ interface GalleryScreenProps {
   artistName?: string;
   studioLogo?: string;
   bookings?: Booking[];
+  isPremium?: boolean;
+  galleryLimit?: number;
+  galleryCount?: number;
+  onUpgradeToPro?: () => void;
+  onGalleryCountChange?: (count: number) => void;
   onGoBack: () => void;
 }
 
@@ -190,10 +198,17 @@ export const GalleryScreen: React.FC<GalleryScreenProps> = ({
   artistName = 'Artist',
   studioLogo,
   bookings,
+  isPremium = false,
+  galleryLimit = FREE_PLAN_LIMITS.gallery,
+  galleryCount,
+  onUpgradeToPro,
+  onGalleryCountChange,
 }) => {
   const { colors } = useTheme();
   const styles = useMemo(() => createStyles(colors), [colors]);
-  const { width: screenWidth } = useWindowDimensions();
+  const { width: screenWidth, height: windowHeight } = useWindowDimensions();
+  const insets = useSafeAreaInsets();
+  const keyboardHeight = useKeyboardHeight();
   const cardInnerWidth = Math.max(260, screenWidth - 64);
   const primaryGridHeight = Math.round(Math.min(280, Math.max(195, cardInnerWidth * 0.66)));
   const extraSlotHeight = Math.round(Math.min(165, Math.max(105, cardInnerWidth * 0.36)));
@@ -312,6 +327,7 @@ export const GalleryScreen: React.FC<GalleryScreenProps> = ({
         const serverStreaks: StudioStreaks = res.data.streaks || DEFAULT_STREAKS;
         setLooks(serverLooks);
         setStreaks(serverStreaks);
+        onGalleryCountChange?.(serverLooks.length);
         await persistCache(serverLooks, serverStreaks);
       }
     } catch {
@@ -325,7 +341,31 @@ export const GalleryScreen: React.FC<GalleryScreenProps> = ({
     fetchGallery();
   }, [beauticianId]);
 
+  const effectiveGalleryCount = Math.max(looks.length, galleryCount ?? 0);
+
+  const promptGalleryUpgrade = (customMessage?: string) => {
+    Alert.alert(
+      'Upgrade to Pro',
+      customMessage ||
+        `Free plan allows up to ${galleryLimit} photo order closures in My Gallery. Please upgrade to Pro to add more looks.`,
+      [
+        { text: 'Not Now', style: 'cancel' },
+        {
+          text: 'Upgrade to Pro',
+          onPress: () => {
+            setEditModalVisible(false);
+            onUpgradeToPro?.();
+          },
+        },
+      ]
+    );
+  };
+
   const openCreateLookModal = () => {
+    if (!isPremium && effectiveGalleryCount >= galleryLimit) {
+      promptGalleryUpgrade();
+      return;
+    }
     setEditingLookId(null);
     setFormTitle('');
     setFormPlace('');
@@ -344,6 +384,10 @@ export const GalleryScreen: React.FC<GalleryScreenProps> = ({
   };
 
   const handleSaveLookMetadata = async () => {
+    if (!editingLookId && !isPremium && effectiveGalleryCount >= galleryLimit) {
+      promptGalleryUpgrade();
+      return;
+    }
     if (!formTitle.trim()) {
       Alert.alert('Look Title Required', 'Please enter a look or client name (e.g. Priya — Bridal Look).');
       return;
@@ -385,12 +429,17 @@ export const GalleryScreen: React.FC<GalleryScreenProps> = ({
           const nextStreaks = res.data.streaks || streaks;
           setLooks(nextLooks);
           setStreaks(nextStreaks);
+          onGalleryCountChange?.(nextLooks.length);
           await persistCache(nextLooks, nextStreaks);
         }
       }
       setEditModalVisible(false);
     } catch (e: any) {
-      Alert.alert('Save Failed', e?.message || 'Could not save portfolio look.');
+      if (e?.status === 403 || e?.data?.error?.code === 'FREE_PLAN_GALLERY_LIMIT') {
+        promptGalleryUpgrade(e?.message);
+      } else {
+        Alert.alert('Save Failed', e?.message || 'Could not save portfolio look.');
+      }
     } finally {
       setIsSaving(false);
     }
@@ -602,6 +651,7 @@ export const GalleryScreen: React.FC<GalleryScreenProps> = ({
             const nextStreaks = res.data?.streaks || streaks;
             setLooks(nextLooks);
             setStreaks(nextStreaks);
+            onGalleryCountChange?.(nextLooks.length);
             await persistCache(nextLooks, nextStreaks);
           } catch (e: any) {
             Alert.alert('Delete Failed', e?.message || 'Could not delete look.');
@@ -627,6 +677,11 @@ export const GalleryScreen: React.FC<GalleryScreenProps> = ({
             <View style={{ flex: 1 }}>
               <Text style={styles.kicker}>MY PORTFOLIO</Text>
               <Text style={styles.title}>Client Looks & Reviews</Text>
+              {!isPremium && (
+                <Text style={{ fontSize: 11.5, color: 'rgba(255,255,255,0.68)', marginTop: 4, fontWeight: '600' }}>
+                  Free Plan · {effectiveGalleryCount} / {galleryLimit} photo order closes
+                </Text>
+              )}
             </View>
             <TouchableOpacity style={styles.newLookBtn} onPress={openCreateLookModal} activeOpacity={0.85}>
               <PlusIcon color="#ffffff" size={14} />
@@ -928,15 +983,32 @@ export const GalleryScreen: React.FC<GalleryScreenProps> = ({
       <Modal
         visible={editModalVisible}
         transparent
+        statusBarTranslucent
         animationType="slide"
         onRequestClose={() => setEditModalVisible(false)}
       >
-        <KeyboardAvoidingView
-          style={styles.modalBackdrop}
-          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-          keyboardVerticalOffset={Platform.OS === 'ios' ? 24 : 0}
+        <View
+          style={[
+            styles.modalBackdrop,
+            {
+              paddingTop: Math.max(insets.top + 12, 24),
+              paddingBottom: keyboardHeight > 0 ? keyboardHeight + 6 : insets.bottom,
+            },
+          ]}
         >
-          <View style={[styles.modalSheet, { maxHeight: '88%' }]}>
+          <View
+            style={[
+              styles.modalSheet,
+              {
+                maxHeight: Math.max(
+                  280,
+                  windowHeight -
+                    Math.max(insets.top + 12, 24) -
+                    (keyboardHeight > 0 ? keyboardHeight + 6 : insets.bottom)
+                ),
+              },
+            ]}
+          >
             <ScrollView
               contentContainerStyle={{ paddingBottom: 24 }}
               keyboardShouldPersistTaps="handled"
@@ -1010,22 +1082,44 @@ export const GalleryScreen: React.FC<GalleryScreenProps> = ({
               </View>
             </ScrollView>
           </View>
-        </KeyboardAvoidingView>
+        </View>
       </Modal>
 
       {/* Modal 2: Combined Shilpi Branded Poster Preview & Instagram Share Sheet */}
       <Modal
         visible={Boolean(shareModalLook)}
         transparent
+        statusBarTranslucent
         animationType="slide"
         onRequestClose={() => setShareModalLook(null)}
       >
-        <KeyboardAvoidingView
-          style={styles.modalBackdrop}
-          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        <View
+          style={[
+            styles.modalBackdrop,
+            {
+              paddingTop: Math.max(insets.top + 12, 24),
+              paddingBottom: keyboardHeight > 0 ? keyboardHeight + 6 : insets.bottom,
+            },
+          ]}
         >
-          <View style={styles.shareModalSheet}>
-            <ScrollView showsVerticalScrollIndicator={false}>
+          <View
+            style={[
+              styles.shareModalSheet,
+              {
+                maxHeight: Math.max(
+                  300,
+                  windowHeight -
+                    Math.max(insets.top + 12, 24) -
+                    (keyboardHeight > 0 ? keyboardHeight + 6 : insets.bottom)
+                ),
+              },
+            ]}
+          >
+            <ScrollView
+              showsVerticalScrollIndicator={false}
+              keyboardShouldPersistTaps="handled"
+              contentContainerStyle={{ paddingBottom: 20 }}
+            >
               <View style={styles.shareHeaderRow}>
                 <View>
                   <Text style={styles.modalKicker}>COMBINED SHILPI POST SHEET</Text>
@@ -1223,7 +1317,7 @@ export const GalleryScreen: React.FC<GalleryScreenProps> = ({
               )}
             </ScrollView>
           </View>
-        </KeyboardAvoidingView>
+        </View>
       </Modal>
 
       {/* Modal 3: Card Three-Dot Options Menu */}

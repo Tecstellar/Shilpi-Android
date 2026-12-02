@@ -12,10 +12,12 @@ import {
   ScrollView,
   Alert,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Path, Circle, Rect } from 'react-native-svg';
 import { ThemeColors } from '../theme/colors';
 import { useTheme } from '../theme/ThemeContext';
 import { apiClient } from '../services/apiClient';
+import { useKeyboardHeight } from '../hooks/useKeyboardHeight';
 
 // Premium Hand-Drawn Vector Icons (Zero Emojis)
 const IndiaFlagVector: React.FC = () => (
@@ -84,6 +86,8 @@ interface LoginPhoneScreenProps {
 
 export const LoginPhoneScreen: React.FC<LoginPhoneScreenProps> = ({ onOtpSent, onGoBack }) => {
   const { colors } = useTheme();
+  const insets = useSafeAreaInsets();
+  const keyboardHeight = useKeyboardHeight();
   const styles = useMemo(() => createStyles(colors), [colors]);
   const [phoneNumber, setPhoneNumber] = useState('');
   const [agreed, setAgreed] = useState(false);
@@ -148,7 +152,10 @@ export const LoginPhoneScreen: React.FC<LoginPhoneScreenProps> = ({ onOtpSent, o
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
     >
       <ScrollView
-        contentContainerStyle={styles.scrollContent}
+        contentContainerStyle={[
+          styles.scrollContent,
+          { paddingBottom: Math.max(insets.bottom + 36, keyboardHeight + 36) },
+        ]}
         bounces={false}
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="interactive"

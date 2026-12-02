@@ -10,12 +10,15 @@ import {
   Alert,
   KeyboardAvoidingView,
   Platform,
+  useWindowDimensions,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Circle } from 'react-native-svg';
 import { ThemeColors } from '../theme/colors';
 import { useTheme } from '../theme/ThemeContext';
 import { useToast } from '../context/ToastContext';
 import { ExpenseRecord, fmt } from '../data/prototypeData';
+import { useKeyboardHeight } from '../hooks/useKeyboardHeight';
 
 const MoreVerticalIcon = () => (
   <Svg width={18} height={18} viewBox="0 0 24 24" fill="rgba(18, 18, 18, 0.55)">
@@ -70,6 +73,9 @@ export const ExpensesScreen: React.FC<ExpensesScreenProps> = ({
 }) => {
   const { colors } = useTheme();
   const { showToast } = useToast();
+  const { height: windowHeight } = useWindowDimensions();
+  const insets = useSafeAreaInsets();
+  const keyboardHeight = useKeyboardHeight();
   const styles = useMemo(() => createStyles(colors), [colors]);
   const now = new Date();
   const currentYear = now.getFullYear();
@@ -367,17 +373,35 @@ export const ExpensesScreen: React.FC<ExpensesScreenProps> = ({
       <Modal
         visible={modalOpen}
         transparent
+        statusBarTranslucent
         animationType="slide"
         onRequestClose={() => {
           setModalOpen(false);
           resetForm();
         }}
       >
-        <KeyboardAvoidingView
-          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-          style={styles.modalOverlay}
+        <View
+          style={[
+            styles.modalOverlay,
+            {
+              paddingTop: Math.max(insets.top + 12, 24),
+              paddingBottom: keyboardHeight > 0 ? keyboardHeight + 6 : insets.bottom,
+            },
+          ]}
         >
-          <View style={styles.modalSheet}>
+          <View
+            style={[
+              styles.modalSheet,
+              {
+                maxHeight: Math.max(
+                  280,
+                  windowHeight -
+                    Math.max(insets.top + 12, 24) -
+                    (keyboardHeight > 0 ? keyboardHeight + 6 : insets.bottom)
+                ),
+              },
+            ]}
+          >
             <View style={styles.modalHeaderRow}>
               <View>
                 <Text style={styles.modalKicker}>
@@ -399,7 +423,11 @@ export const ExpensesScreen: React.FC<ExpensesScreenProps> = ({
               </TouchableOpacity>
             </View>
 
-            <ScrollView showsVerticalScrollIndicator={false}>
+            <ScrollView
+              showsVerticalScrollIndicator={false}
+              keyboardShouldPersistTaps="handled"
+              contentContainerStyle={{ paddingBottom: Math.max(16, insets.bottom + 8) }}
+            >
               <Text style={styles.fieldLabel}>ITEM / DESCRIPTION *</Text>
               <TextInput
                 style={styles.input}
@@ -514,7 +542,7 @@ export const ExpensesScreen: React.FC<ExpensesScreenProps> = ({
               </View>
             </ScrollView>
           </View>
-        </KeyboardAvoidingView>
+        </View>
       </Modal>
     </>
   );

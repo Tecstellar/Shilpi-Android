@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
-import { View, StyleSheet, TouchableOpacity, Text, Platform, Alert, BackHandler, AppState, AppStateStatus } from 'react-native';
+import { View, StyleSheet, TouchableOpacity, Text, Platform, Alert, BackHandler, AppState, AppStateStatus, Linking } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { apiClient } from '../services/apiClient';
 import { ThemeColors } from '../theme/colors';
@@ -52,6 +52,7 @@ import { ReportsScreen } from './ReportsScreen';
 import { SubscriptionScreen } from './SubscriptionScreen';
 import { SettingsScreen } from './SettingsScreen';
 import { useToast } from '../context/ToastContext';
+import { FREE_PLAN_LIMITS, isProSubscription } from '../utils/subscriptionLimits';
 
 interface MainAppContainerProps {
   onOpenQrScanner: () => void;
@@ -149,7 +150,32 @@ export const MainAppContainer: React.FC<MainAppContainerProps> = ({
   const [studioRole, setStudioRole] = useState<string>('Bridal Makeup Artist');
   const [registeredAt, setRegisteredAt] = useState<string | undefined>();
   const [subscriptionTier, setSubscriptionTier] = useState<string>('free');
-  const isPremium = subscriptionTier === 'pro_monthly' || subscriptionTier === 'pro_annual' || subscriptionTier === 'enterprise';
+  const [subscriptionStatus, setSubscriptionStatus] = useState<string>('active');
+  const [subscriptionStartDate, setSubscriptionStartDate] = useState<string | null>(null);
+  const [subscriptionEndDate, setSubscriptionEndDate] = useState<string | null>(null);
+  const [pendingPayuTxn, setPendingPayuTxn] = useState<{
+    txnid: string;
+    planMonths: number;
+    amountInr: number;
+    checkoutUrl?: string;
+  } | null>(null);
+  const [isInitiatingPayu, setIsInitiatingPayu] = useState(false);
+  const [isCheckingPayuStatus, setIsCheckingPayuStatus] = useState(false);
+  const pendingPayuTxnRef = useRef(pendingPayuTxn);
+  const payuCheckLockRef = useRef(false);
+  const [dbCounts, setDbCounts] = useState<{ clients: number; orders: number; gallery: number }>({
+    clients: 0,
+    orders: 0,
+    gallery: 0,
+  });
+  const isPremium = isProSubscription(subscriptionTier, subscriptionStatus, subscriptionEndDate);
+  const effectiveClientCount = Math.max(clients.length, dbCounts.clients);
+  const effectiveOrderCount = Math.max(bookings.length, dbCounts.orders);
+  const effectiveGalleryCount = dbCounts.gallery;
+
+  useEffect(() => {
+    pendingPayuTxnRef.current = pendingPayuTxn;
+  }, [pendingPayuTxn]);
 
   // Load storage data on mount & hydrate live studio data from AWS RDS PostgreSQL
   useEffect(() => {
@@ -189,6 +215,25 @@ export const MainAppContainer: React.FC<MainAppContainerProps> = ({
           if (parsed.subscriptionTier) {
             setSubscriptionTier(parsed.subscriptionTier);
           }
+          if (parsed.subscriptionStatus) {
+            setSubscriptionStatus(parsed.subscriptionStatus);
+          }
+          if (parsed.subscriptionStartDate) {
+            setSubscriptionStartDate(parsed.subscriptionStartDate);
+          }
+          if (parsed.subscriptionEndDate) {
+            setSubscriptionEndDate(parsed.subscriptionEndDate);
+          }
+        }
+
+        const savedPendingTxn = await AsyncStorage.getItem('@shilpi_pending_payu_txn');
+        if (savedPendingTxn) {
+          try {
+            const parsedTxn = JSON.parse(savedPendingTxn);
+            if (parsedTxn?.txnid) {
+              setPendingPayuTxn(parsedTxn);
+            }
+          } catch {}
         }
 
         const storedPackages = await AsyncStorage.getItem('@shilpi_packages');
@@ -209,7 +254,21 @@ export const MainAppContainer: React.FC<MainAppContainerProps> = ({
               setRegisteredAt(b.createdAt);
             }
             const tierVal = b.subscription?.tier || 'free';
+            const statusVal = b.subscription?.status || 'active';
+            const startVal = b.subscription?.currentPeriodStart || meRes.data.subscriptionSummary?.currentPeriodStart || null;
+            const endVal = b.subscription?.currentPeriodEnd || meRes.data.subscriptionSummary?.currentPeriodEnd || null;
             setSubscriptionTier(tierVal);
+            setSubscriptionStatus(statusVal);
+            setSubscriptionStartDate(startVal);
+            setSubscriptionEndDate(endVal);
+            if (meRes.data.subscriptionSummary?.usage) {
+              const u = meRes.data.subscriptionSummary.usage;
+              setDbCounts({
+                clients: Number(u.clients || 0),
+                orders: Number(u.orders || 0),
+                gallery: Number(u.gallery || 0),
+              });
+            }
             await AsyncStorage.setItem('@shilpi_beautician_id', b.id);
             await AsyncStorage.setItem(
               '@shilpi_profile',
@@ -225,6 +284,9 @@ export const MainAppContainer: React.FC<MainAppContainerProps> = ({
                 logoUri: b.profilePhotoUrl,
                 createdAt: b.createdAt,
                 subscriptionTier: tierVal,
+                subscriptionStatus: statusVal,
+                subscriptionStartDate: startVal,
+                subscriptionEndDate: endVal,
               })
             );
             if (b.ownerName?.trim()) {
@@ -284,13 +346,26 @@ export const MainAppContainer: React.FC<MainAppContainerProps> = ({
         if (resolvedShopId) {
           setBeauticianId(resolvedShopId);
 
-          const [storedClients, storedBookings, storedNotifs, storedExpenses, storedReminders] = await Promise.all([
+          const [storedClients, storedBookings, storedNotifs, storedExpenses, storedReminders, storedGallery] = await Promise.all([
             AsyncStorage.getItem(`@shilpi_clients_${resolvedShopId}`),
             AsyncStorage.getItem(`@shilpi_bookings_${resolvedShopId}`),
             AsyncStorage.getItem(`@shilpi_notifs_${resolvedShopId}`),
             AsyncStorage.getItem(`@shilpi_expenses_${resolvedShopId}`),
             AsyncStorage.getItem(`@shilpi_reminders_${resolvedShopId}`),
+            AsyncStorage.getItem(`@shilpi_gallery_${resolvedShopId}`),
           ]);
+
+          if (storedGallery) {
+            try {
+              const parsedGallery = JSON.parse(storedGallery);
+              if (Array.isArray(parsedGallery?.looks)) {
+                setDbCounts((prev) => ({
+                  ...prev,
+                  gallery: Math.max(prev.gallery, parsedGallery.looks.length),
+                }));
+              }
+            } catch {}
+          }
 
           if (storedClients) {
             setClients(JSON.parse(storedClients));
@@ -398,14 +473,40 @@ export const MainAppContainer: React.FC<MainAppContainerProps> = ({
         const syncLiveBackendData = async (silent: boolean = false) => {
           try {
             const activeShopId = resolvedShopId || beauticianId;
-            const [packagesRes, clientsRes, bookingsRes, overviewRes, expensesRes, remindersRes] = await Promise.all([
+            const [packagesRes, clientsRes, bookingsRes, overviewRes, expensesRes, remindersRes, limitsRes, galleryRes] = await Promise.all([
               apiClient.get('/packages').catch(() => null),
               apiClient.get('/clients').catch(() => null),
-              apiClient.get('/bookings').catch(() => null),
+              apiClient.get('/bookings?limit=100').catch(() => null),
               apiClient.get('/dashboard/overview').catch(() => null),
               apiClient.get('/expenses').catch(() => null),
               apiClient.get('/reminders').catch(() => null),
+              apiClient.get('/subscriptions/limits').catch(() => null),
+              apiClient.get('/gallery').catch(() => null),
             ]);
+
+            if (limitsRes?.data?.success && limitsRes.data?.data) {
+              const ld = limitsRes.data.data;
+              if (ld.tier) setSubscriptionTier(ld.tier);
+              if (ld.status) setSubscriptionStatus(ld.status);
+              if (ld.currentPeriodStart !== undefined) setSubscriptionStartDate(ld.currentPeriodStart);
+              if (ld.currentPeriodEnd !== undefined) setSubscriptionEndDate(ld.currentPeriodEnd);
+              if (ld.counts) {
+                setDbCounts({
+                  clients: Number(ld.counts.clients || 0),
+                  orders: Number(ld.counts.orders || 0),
+                  gallery: Number(ld.counts.gallery || 0),
+                });
+              }
+            } else {
+              const clientsTotal = Number(clientsRes?.data?.pagination?.total ?? clientsRes?.data?.data?.length ?? 0);
+              const ordersTotal = Number(bookingsRes?.data?.pagination?.total ?? bookingsRes?.data?.data?.length ?? 0);
+              const galleryTotal = Array.isArray(galleryRes?.data?.data) ? galleryRes.data.data.length : undefined;
+              setDbCounts((prev) => ({
+                clients: clientsRes?.data?.success ? clientsTotal : prev.clients,
+                orders: bookingsRes?.data?.success ? ordersTotal : prev.orders,
+                gallery: galleryTotal !== undefined ? galleryTotal : prev.gallery,
+              }));
+            }
 
             // Sync Packages
             if (packagesRes?.data?.success && Array.isArray(packagesRes.data.data) && packagesRes.data.data.length > 0) {
@@ -790,7 +891,74 @@ export const MainAppContainer: React.FC<MainAppContainerProps> = ({
     }
   };
 
+  const showUpgradePrompt = (
+    kind: 'orders' | 'clients' | 'gallery',
+    customMessage?: string
+  ) => {
+    const copyMap: Record<'orders' | 'clients' | 'gallery', { title: string; message: string }> = {
+      orders: {
+        title: `Order Limit Reached (${FREE_PLAN_LIMITS.orders}/${FREE_PLAN_LIMITS.orders})`,
+        message:
+          customMessage ||
+          `Free plan allows up to ${FREE_PLAN_LIMITS.orders} orders. Please upgrade to Pro to create an order.`,
+      },
+      clients: {
+        title: `Client Limit Reached (${FREE_PLAN_LIMITS.clients}/${FREE_PLAN_LIMITS.clients})`,
+        message:
+          customMessage ||
+          `Free plan allows up to ${FREE_PLAN_LIMITS.clients} clients (import or manual). Please upgrade to Pro to add more clients.`,
+      },
+      gallery: {
+        title: `Gallery Limit Reached (${FREE_PLAN_LIMITS.gallery}/${FREE_PLAN_LIMITS.gallery})`,
+        message:
+          customMessage ||
+          `Free plan allows up to ${FREE_PLAN_LIMITS.gallery} photo order closures in My Gallery. Please upgrade to Pro to add more looks.`,
+      },
+    };
+    const copy = copyMap[kind];
+    setActiveSheet({
+      kicker: 'FREE PLAN LIMIT',
+      title: copy.title,
+      message: copy.message,
+      cta: 'Upgrade to Pro',
+      logoUri: studioLogo,
+      onConfirm: () => {
+        navigateTo('subscription');
+      },
+    });
+  };
+
+  const openNewBookingFlow = (opts?: {
+    clientName?: string;
+    day?: number;
+    month?: string;
+    year?: number;
+  }) => {
+    if (!isPremium && effectiveOrderCount >= FREE_PLAN_LIMITS.orders) {
+      showUpgradePrompt('orders');
+      return;
+    }
+    setBookingClientName(opts?.clientName);
+    setBookingInitialDate(opts?.day);
+    setBookingInitialMonth(opts?.month);
+    setBookingInitialYear(opts?.year);
+    navigateTo('newbooking');
+  };
+
+  const openNewClientFlow = () => {
+    if (!isPremium && effectiveClientCount >= FREE_PLAN_LIMITS.clients) {
+      showUpgradePrompt('clients');
+      return;
+    }
+    navigateTo('newclient');
+  };
+
   const handleSaveBooking = async (newBookingData: Partial<Booking>) => {
+    if (!isPremium && effectiveOrderCount >= FREE_PLAN_LIMITS.orders) {
+      showUpgradePrompt('orders');
+      return;
+    }
+
     const tempId = `b_${Date.now()}`;
     const now = new Date();
     const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -822,8 +990,62 @@ export const MainAppContainer: React.FC<MainAppContainerProps> = ({
       notes: newBookingData.notes || '',
     };
 
+    // Persist booking to AWS RDS PostgreSQL when client has a DB UUID
+    if (matchedClient && /^[0-9a-f]{8}-[0-9a-f]{4}-/i.test(String(matchedClient.id))) {
+      try {
+        const isoDate =
+          newBooking.bookingDate ||
+          `${newBooking.year || now.getFullYear()}-${String(Math.max(1, months.indexOf(newBooking.month) + 1)).padStart(2, '0')}-${String(newBooking.day).padStart(2, '0')}`;
+
+        const [hRaw, mRaw] = (newBooking.time || '10:00').split(':');
+        let hrs24 = parseInt(hRaw || '10', 10) || 10;
+        const mins = parseInt(mRaw || '0', 10) || 0;
+        if (newBooking.meridiem === 'PM' && hrs24 < 12) hrs24 += 12;
+        if (newBooking.meridiem === 'AM' && hrs24 === 12) hrs24 = 0;
+        const startIso = `${isoDate}T${String(hrs24).padStart(2, '0')}:${String(mins).padStart(2, '0')}:00.000Z`;
+
+        const apiItems = newBooking.items.map((item) => ({
+          customTitle: item.name,
+          quantity: 1,
+          unitPricePaise: Math.max(0, Math.round(item.price * 100)),
+        }));
+        if (newBooking.travel > 0) {
+          apiItems.push({
+            customTitle: 'Travel Charges',
+            quantity: 1,
+            unitPricePaise: Math.max(0, Math.round(newBooking.travel * 100)),
+          });
+        }
+
+        const res = await apiClient.post('/bookings', {
+          clientId: String(matchedClient.id),
+          bookingDate: isoDate,
+          startTime: startIso,
+          eventLocation: newBooking.venue,
+          advancePaidPaise: Math.max(0, Math.round(newBooking.advance * 100)),
+          notes: newBooking.notes || undefined,
+          items: apiItems,
+        });
+
+        if (res.data?.success && res.data?.data?.id) {
+          newBooking.id = res.data.data.id;
+        }
+      } catch (bookingErr: any) {
+        if (bookingErr?.status === 403 || bookingErr?.data?.error?.code === 'FREE_PLAN_ORDER_LIMIT') {
+          showUpgradePrompt('orders', bookingErr?.message);
+          return;
+        }
+        Alert.alert(
+          'Could Not Save Booking',
+          bookingErr?.message || 'Unable to save booking to database. Please try again.'
+        );
+        return;
+      }
+    }
+
     const updated = [newBooking, ...bookings];
     setBookings(updated);
+    setDbCounts((prev) => ({ ...prev, orders: Math.max(prev.orders + 1, updated.length) }));
     if (beauticianId) {
       AsyncStorage.setItem(`@shilpi_bookings_${beauticianId}`, JSON.stringify(updated)).catch(() => {});
     }
@@ -865,61 +1087,14 @@ export const MainAppContainer: React.FC<MainAppContainerProps> = ({
         openWhatsAppDirect(targetPhone, confirmationMsg);
       },
     });
-
-    // Persist booking to AWS RDS PostgreSQL when client has a DB UUID
-    if (matchedClient && /^[0-9a-f]{8}-[0-9a-f]{4}-/i.test(String(matchedClient.id))) {
-      try {
-        const isoDate =
-          newBooking.bookingDate ||
-          `${newBooking.year || now.getFullYear()}-${String(Math.max(1, months.indexOf(newBooking.month) + 1)).padStart(2, '0')}-${String(newBooking.day).padStart(2, '0')}`;
-
-        const [hRaw, mRaw] = (newBooking.time || '10:00').split(':');
-        let hrs24 = parseInt(hRaw || '10', 10) || 10;
-        const mins = parseInt(mRaw || '0', 10) || 0;
-        if (newBooking.meridiem === 'PM' && hrs24 < 12) hrs24 += 12;
-        if (newBooking.meridiem === 'AM' && hrs24 === 12) hrs24 = 0;
-        const startIso = `${isoDate}T${String(hrs24).padStart(2, '0')}:${String(mins).padStart(2, '0')}:00.000Z`;
-
-        const apiItems = newBooking.items.map((item) => ({
-          customTitle: item.name,
-          quantity: 1,
-          unitPricePaise: Math.max(0, Math.round(item.price * 100)),
-        }));
-        if (newBooking.travel > 0) {
-          apiItems.push({
-            customTitle: 'Travel Charges',
-            quantity: 1,
-            unitPricePaise: Math.max(0, Math.round(newBooking.travel * 100)),
-          });
-        }
-
-        const res = await apiClient.post('/bookings', {
-          clientId: String(matchedClient.id),
-          bookingDate: isoDate,
-          startTime: startIso,
-          eventLocation: newBooking.venue,
-          advancePaidPaise: Math.max(0, Math.round(newBooking.advance * 100)),
-          notes: newBooking.notes || undefined,
-          items: apiItems,
-        });
-
-        if (res.data?.success && res.data?.data?.id) {
-          const savedId = res.data.data.id;
-          setBookings((prev) => {
-            const synced = prev.map((b) => (b.id === tempId ? { ...b, id: savedId } : b));
-            if (beauticianId) {
-              AsyncStorage.setItem(`@shilpi_bookings_${beauticianId}`, JSON.stringify(synced)).catch(() => {});
-            }
-            return synced;
-          });
-        }
-      } catch (bookingErr) {
-        console.warn('Backend booking save warning:', bookingErr);
-      }
-    }
   };
 
   const handleSaveClient = async (clientData: Partial<Client>, thenCreateBooking?: boolean) => {
+    if (!isPremium && effectiveClientCount >= FREE_PLAN_LIMITS.clients) {
+      showUpgradePrompt('clients');
+      return;
+    }
+
     const cleanName = clientData.name?.trim() || '';
     const rawPhone = clientData.phone?.trim() || '';
     const phoneKey = normalizePhoneKey(rawPhone);
@@ -973,6 +1148,10 @@ export const MainAppContainer: React.FC<MainAppContainerProps> = ({
       newClient.photoUri = saved.profilePhotoUrl || newClient.photoUri;
       newClient.isActive = saved.isActive !== false;
     } catch (err: any) {
+      if (err?.status === 403 || err?.data?.error?.code === 'FREE_PLAN_CLIENT_LIMIT') {
+        showUpgradePrompt('clients', err?.message);
+        return;
+      }
       const serverMsg = err?.response?.data?.error?.message || err?.message;
       Alert.alert(
         'Could Not Save Client',
@@ -985,6 +1164,7 @@ export const MainAppContainer: React.FC<MainAppContainerProps> = ({
     const activeShopId = beauticianId || (await AsyncStorage.getItem('@shilpi_beautician_id'));
     setClients((prev) => {
       const updated = [newClient, ...prev];
+      setDbCounts((counts) => ({ ...counts, clients: Math.max(counts.clients + 1, updated.length) }));
       if (activeShopId) {
         AsyncStorage.setItem(`@shilpi_clients_${activeShopId}`, JSON.stringify(updated)).catch(() => {});
       }
@@ -994,6 +1174,12 @@ export const MainAppContainer: React.FC<MainAppContainerProps> = ({
     showToast(`Client "${cleanName}" added successfully`, 'success');
 
     if (bookingDraft || thenCreateBooking) {
+      if (!isPremium && effectiveOrderCount >= FREE_PLAN_LIMITS.orders) {
+        navigateTo('clients');
+        setActiveTab('clients');
+        showUpgradePrompt('orders');
+        return;
+      }
       setBookingDraft((prev: any) => ({ ...prev, selectedClient: newClient.name }));
       setBookingClientName(newClient.name);
       navigateTo('newbooking');
@@ -1003,9 +1189,22 @@ export const MainAppContainer: React.FC<MainAppContainerProps> = ({
     }
   };
 
-  const handleQuickAddClient = async (newClientData: { name: string; phone: string }) => {
+  const handleQuickAddClient = async (newClientData: { name: string; phone: string }): Promise<boolean> => {
+    if (!isPremium && effectiveClientCount >= FREE_PLAN_LIMITS.clients) {
+      Alert.alert(
+        'Upgrade to Pro',
+        `Free plan allows up to ${FREE_PLAN_LIMITS.clients} clients. Please upgrade to Pro to add more clients.`,
+        [
+          { text: 'Not Now', style: 'cancel' },
+          { text: 'Upgrade to Pro', onPress: () => navigateTo('subscription') },
+        ]
+      );
+      return false;
+    }
+
     const cleanName = newClientData.name.trim();
     const rawPhone = newClientData.phone.trim();
+    const phoneKey = normalizePhoneKey(rawPhone);
     const tempId = `c_${Date.now()}`;
     const newClient: Client = {
       id: tempId,
@@ -1017,19 +1216,72 @@ export const MainAppContainer: React.FC<MainAppContainerProps> = ({
       history: [],
       isActive: true,
     };
+
+    if (phoneKey.length >= 10) {
+      try {
+        const res = await apiClient.post('/clients', { name: cleanName, phone: rawPhone });
+        if (res.data?.success && res.data?.data) {
+          newClient.id = res.data.data.id;
+          newClient.phone = res.data.data.phone || rawPhone;
+        }
+      } catch (err: any) {
+        if (err?.status === 403 || err?.data?.error?.code === 'FREE_PLAN_CLIENT_LIMIT') {
+          Alert.alert(
+            'Upgrade to Pro',
+            err?.message || `Free plan allows up to ${FREE_PLAN_LIMITS.clients} clients. Please upgrade to Pro to add more clients.`,
+            [
+              { text: 'Not Now', style: 'cancel' },
+              { text: 'Upgrade to Pro', onPress: () => navigateTo('subscription') },
+            ]
+          );
+          return false;
+        }
+        if (err?.status === 409) {
+          Alert.alert('Client Already Registered', err?.message || 'This phone number is already registered.');
+          return false;
+        }
+      }
+    }
+
     const activeShopId = beauticianId || (await AsyncStorage.getItem('@shilpi_beautician_id'));
     setClients((prev) => {
       const updated = [newClient, ...prev];
+      setDbCounts((counts) => ({ ...counts, clients: Math.max(counts.clients + 1, updated.length) }));
       if (activeShopId) {
         AsyncStorage.setItem(`@shilpi_clients_${activeShopId}`, JSON.stringify(updated)).catch(() => {});
       }
       return updated;
     });
-    // Async background sync with API
-    apiClient.post('/clients', { name: cleanName, phone: rawPhone || undefined }).catch(() => {});
+    return true;
   };
 
-  const handleImportContacts = async (contacts: { name: string; phone: string }[]) => {
+  const handleImportContacts = async (contacts: { name: string; phone: string }[]): Promise<boolean> => {
+    if (!isPremium) {
+      const remaining = Math.max(0, FREE_PLAN_LIMITS.clients - effectiveClientCount);
+      if (remaining === 0) {
+        Alert.alert(
+          'Upgrade to Pro',
+          `Free plan limit of ${FREE_PLAN_LIMITS.clients} clients reached. Please upgrade to Pro to import more contacts.`,
+          [
+            { text: 'Not Now', style: 'cancel' },
+            { text: 'Upgrade to Pro', onPress: () => navigateTo('subscription') },
+          ]
+        );
+        return false;
+      }
+      if (contacts.length > remaining) {
+        Alert.alert(
+          'Upgrade to Pro',
+          `You have ${effectiveClientCount}/${FREE_PLAN_LIMITS.clients} clients on the Free plan. You can import up to ${remaining} more contact${remaining === 1 ? '' : 's'}, or upgrade to Pro for unlimited clients.`,
+          [
+            { text: 'Not Now', style: 'cancel' },
+            { text: 'Upgrade to Pro', onPress: () => navigateTo('subscription') },
+          ]
+        );
+        return false;
+      }
+    }
+
     try {
       const res = await apiClient.post('/clients/import', { contacts });
       if (!res.data?.success || !res.data?.data) {
@@ -1055,6 +1307,10 @@ export const MainAppContainer: React.FC<MainAppContainerProps> = ({
         const activeShopId = beauticianId || (await AsyncStorage.getItem('@shilpi_beautician_id'));
         setClients((prev) => {
           const updated = [...mapped, ...prev];
+          setDbCounts((counts) => ({
+            ...counts,
+            clients: Math.max(counts.clients + imported.length, updated.length),
+          }));
           if (activeShopId) {
             AsyncStorage.setItem(`@shilpi_clients_${activeShopId}`, JSON.stringify(updated)).catch(() => {});
           }
@@ -1084,9 +1340,22 @@ export const MainAppContainer: React.FC<MainAppContainerProps> = ({
         navigateTo('clients');
         setActiveTab('clients');
       }
+      return true;
     } catch (err: any) {
+      if (err?.status === 403 || err?.data?.error?.code === 'FREE_PLAN_CLIENT_LIMIT') {
+        Alert.alert(
+          'Upgrade to Pro',
+          err?.message || `Free plan allows up to ${FREE_PLAN_LIMITS.clients} clients. Please upgrade to Pro to import more contacts.`,
+          [
+            { text: 'Not Now', style: 'cancel' },
+            { text: 'Upgrade to Pro', onPress: () => navigateTo('subscription') },
+          ]
+        );
+        return false;
+      }
       const serverMsg = err?.response?.data?.error?.message || err?.message;
       Alert.alert('Import Failed', serverMsg || 'Could not import selected contacts.');
+      return false;
     }
   };
 
@@ -1266,14 +1535,38 @@ export const MainAppContainer: React.FC<MainAppContainerProps> = ({
     handleUpdateBookingStatus(order.id, 'Closed');
     const serviceLabel = order.items.map((i) => i.name).join(' & ') || 'Client Look';
     const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(order.id);
-    apiClient
-      .post('/gallery', {
-        title: `${order.client} — ${serviceLabel}`,
-        place: order.venue || undefined,
-        bookingId: isUuid ? order.id : undefined,
-        caption: `Completed ${serviceLabel} for ${first(order.client)} with ${studioName} on Shilpi.`,
-      })
-      .catch(() => {});
+    if (!isPremium && effectiveGalleryCount >= FREE_PLAN_LIMITS.gallery) {
+      showToast(
+        `Order closed. Free plan allows ${FREE_PLAN_LIMITS.gallery} gallery looks — upgrade to Pro to add more.`,
+        'warning',
+        4500,
+        'Gallery Limit Reached'
+      );
+    } else {
+      apiClient
+        .post('/gallery', {
+          title: `${order.client} — ${serviceLabel}`,
+          place: order.venue || undefined,
+          bookingId: isUuid ? order.id : undefined,
+          caption: `Completed ${serviceLabel} for ${first(order.client)} with ${studioName} on Shilpi.`,
+        })
+        .then((res) => {
+          if (res?.status === 201) {
+            setDbCounts((prev) => ({ ...prev, gallery: prev.gallery + 1 }));
+          }
+        })
+        .catch((err: any) => {
+          if (err?.status === 403 || err?.data?.error?.code === 'FREE_PLAN_GALLERY_LIMIT') {
+            showToast(
+              err?.message ||
+                `Free plan allows ${FREE_PLAN_LIMITS.gallery} gallery looks — upgrade to Pro to add more.`,
+              'warning',
+              4500,
+              'Gallery Limit Reached'
+            );
+          }
+        });
+    }
 
     const clientPhone = getClientPhoneForBooking(order);
     const thankYouMsg = `Thank you *${first(order.client)}*! It was lovely styling you with *${studioName}*. ✨\n\nIf you loved your look, a photo or review would mean the world to us! Looking forward to styling you again soon.\n\nWarm regards,\n*${artistName}*\n*${studioName}*`;
@@ -1848,26 +2141,202 @@ export const MainAppContainer: React.FC<MainAppContainerProps> = ({
     openWhatsAppDirect(firstPhone, reminderMsg);
   };
 
-  // Subscription UPI Sheet
-  const handlePayByUpi = (planMonths: number, total: number) => {
-    setActiveSheet({
-      kicker: 'SHILPI PREMIUM · PAYMENT',
-      title: `Pay ${fmt(total)} for ${planMonths} months?`,
-      message: `Shilpi Premium · ${planMonths} months\n${fmt(total / planMonths)} / month (incl. GST)\n\nPlan total ${fmt(total)}\nGST (18%) included ${fmt(Math.round(total - total / 1.18))}\n\nA GST invoice is emailed immediately after UPI payment.`,
-      cta: 'Pay by UPI',
-      onConfirm: () => {
-        navigateTo('settings');
-      },
+  const verifyPendingPayuPayment = async (silent: boolean = false) => {
+    const activeTxn = pendingPayuTxnRef.current;
+    if (!activeTxn?.txnid || payuCheckLockRef.current) return;
+
+    payuCheckLockRef.current = true;
+    if (!silent) setIsCheckingPayuStatus(true);
+    try {
+      const res = await apiClient.get(
+        `/subscriptions/payu/status/${encodeURIComponent(activeTxn.txnid)}`
+      );
+      const d = res.data?.data;
+      if (!d) return;
+
+      if (d.status === 'success') {
+        const nextTier = d.subscription?.tier || d.subscriptionSummary?.tier || 'pro_monthly';
+        const nextStatus = d.subscription?.status || d.subscriptionSummary?.status || 'active';
+        const nextStart =
+          d.periodStart ||
+          d.subscription?.currentPeriodStart ||
+          d.subscriptionSummary?.currentPeriodStart ||
+          new Date().toISOString();
+        const nextEnd =
+          d.periodEnd ||
+          d.subscription?.currentPeriodEnd ||
+          d.subscriptionSummary?.currentPeriodEnd ||
+          null;
+
+        setSubscriptionTier(nextTier);
+        setSubscriptionStatus(nextStatus);
+        setSubscriptionStartDate(nextStart);
+        setSubscriptionEndDate(nextEnd);
+        if (d.subscriptionSummary?.usage) {
+          setDbCounts({
+            clients: Number(d.subscriptionSummary.usage.clients || 0),
+            orders: Number(d.subscriptionSummary.usage.orders || 0),
+            gallery: Number(d.subscriptionSummary.usage.gallery || 0),
+          });
+        }
+
+        setPendingPayuTxn(null);
+        await AsyncStorage.removeItem('@shilpi_pending_payu_txn');
+
+        try {
+          const storedProfile = await AsyncStorage.getItem('@shilpi_profile');
+          const parsedProfile = storedProfile ? JSON.parse(storedProfile) : {};
+          await AsyncStorage.setItem(
+            '@shilpi_profile',
+            JSON.stringify({
+              ...parsedProfile,
+              subscriptionTier: nextTier,
+              subscriptionStatus: nextStatus,
+              subscriptionStartDate: nextStart,
+              subscriptionEndDate: nextEnd,
+            })
+          );
+        } catch {}
+
+        const endFormatted = nextEnd
+          ? new Date(nextEnd).toLocaleDateString('en-GB', {
+              day: '2-digit',
+              month: 'short',
+              year: 'numeric',
+            })
+          : '';
+
+        showToast(
+          endFormatted
+            ? `Shilpi Pro activated until ${endFormatted}!`
+            : 'Shilpi Pro activated!',
+          'success',
+          4500,
+          'Subscription Active'
+        );
+        Alert.alert(
+          'Shilpi Pro Activated',
+          `Your ${d.planMonths || activeTxn.planMonths}-month Shilpi Pro plan is active${
+            endFormatted ? ` until ${endFormatted}` : ''
+          }. All limits are now unlocked.`
+        );
+      } else if (d.status === 'failed' || d.status === 'cancelled') {
+        setPendingPayuTxn(null);
+        await AsyncStorage.removeItem('@shilpi_pending_payu_txn');
+        if (!silent) {
+          Alert.alert(
+            'Payment Not Completed',
+            d.errorMessage || 'Your PayU payment was cancelled or failed. Please try again.'
+          );
+        }
+      } else if (!silent) {
+        showToast('Payment is still pending confirmation at PayU.', 'info', 3000, 'Pending');
+      }
+    } catch (err: any) {
+      if (!silent) {
+        Alert.alert(
+          'Verification Notice',
+          err?.message || 'Could not check payment status right now. Please try again.'
+        );
+      }
+    } finally {
+      payuCheckLockRef.current = false;
+      if (!silent) setIsCheckingPayuStatus(false);
+    }
+  };
+
+  useEffect(() => {
+    const handlePayuDeepLink = (url?: string | null) => {
+      if (!url || !url.startsWith('shilpi://subscription/result')) return;
+      const match = /[?&]txnid=([^&]+)/i.exec(url);
+      const linkedTxnId = match ? decodeURIComponent(match[1]) : null;
+      if (linkedTxnId) {
+        if (!pendingPayuTxnRef.current || pendingPayuTxnRef.current.txnid !== linkedTxnId) {
+          const fallbackTxn = {
+            txnid: linkedTxnId,
+            planMonths: 12,
+            amountInr: 0,
+          };
+          pendingPayuTxnRef.current = fallbackTxn;
+          setPendingPayuTxn(fallbackTxn);
+        }
+        navigateTo('subscription');
+        void verifyPendingPayuPayment(false);
+      }
+    };
+
+    Linking.getInitialURL()
+      .then((initialUrl) => handlePayuDeepLink(initialUrl))
+      .catch(() => {});
+
+    const urlSub = Linking.addEventListener('url', (event) => {
+      handlePayuDeepLink(event?.url);
     });
+
+    return () => {
+      urlSub.remove();
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!pendingPayuTxn?.txnid) return;
+
+    verifyPendingPayuPayment(true);
+    const poll = setInterval(() => {
+      verifyPendingPayuPayment(true);
+    }, 3000);
+
+    const sub = AppState.addEventListener('change', (nextState: AppStateStatus) => {
+      if (nextState === 'active') {
+        verifyPendingPayuPayment(true);
+      }
+    });
+
+    return () => {
+      clearInterval(poll);
+      sub.remove();
+    };
+  }, [pendingPayuTxn?.txnid]);
+
+  // PayU Subscription Checkout
+  const handlePayWithPayu = async (planMonths: number, total: number) => {
+    if (isInitiatingPayu) return;
+    setIsInitiatingPayu(true);
+    try {
+      const res = await apiClient.post('/subscriptions/payu/initiate', { planMonths });
+      if (!res.data?.success || !res.data?.data?.checkoutUrl) {
+        throw new Error(res.data?.error?.message || 'Unable to start PayU checkout.');
+      }
+
+      const { txnid, checkoutUrl, amountInr } = res.data.data;
+      const txnState = {
+        txnid,
+        planMonths,
+        amountInr: Number(amountInr || total),
+        checkoutUrl,
+      };
+      setPendingPayuTxn(txnState);
+      await AsyncStorage.setItem('@shilpi_pending_payu_txn', JSON.stringify(txnState));
+
+      const canOpen = await Linking.canOpenURL(checkoutUrl);
+      if (!canOpen) {
+        throw new Error('No browser available to open PayU checkout.');
+      }
+      await Linking.openURL(checkoutUrl);
+    } catch (err: any) {
+      const msg =
+        err?.data?.error?.message ||
+        err?.message ||
+        'Could not connect to PayU payment gateway.';
+      Alert.alert('PayU Checkout', msg);
+    } finally {
+      setIsInitiatingPayu(false);
+    }
   };
 
   // Center FAB (+) Action -> Opens New Booking directly as requested
   const handleNewBooking = () => {
-    setBookingClientName(undefined);
-    setBookingInitialDate(undefined);
-    setBookingInitialMonth(undefined);
-    setBookingInitialYear(undefined);
-    navigateTo('newbooking');
+    openNewBookingFlow();
   };
 
   // Real sidebar metrics synced with active studio bookings & month
@@ -1937,11 +2406,7 @@ export const MainAppContainer: React.FC<MainAppContainerProps> = ({
             onCloseBooking={handleCloseBooking}
             onMarkFullyPaid={handleMarkFullyPaid}
             onStartNewBooking={(day, month, year) => {
-              setBookingInitialDate(day);
-              setBookingInitialMonth(month);
-              setBookingInitialYear(year);
-              setBookingClientName(undefined);
-              navigateTo('newbooking');
+              openNewBookingFlow({ day, month, year });
             }}
           />
         )}
@@ -1951,7 +2416,7 @@ export const MainAppContainer: React.FC<MainAppContainerProps> = ({
             clients={enrichedClients}
             onOpenClient={handleOpenClient}
             onToggleVip={handleToggleClientVip}
-            onStartNewClient={() => navigateTo('newclient')}
+            onStartNewClient={openNewClientFlow}
           />
         )}
 
@@ -1968,11 +2433,7 @@ export const MainAppContainer: React.FC<MainAppContainerProps> = ({
             onUpdatePhoto={handleUpdateClientPhoto}
             onRecordPayment={handleRecordPayment}
             onNewBookingForClient={(clientName) => {
-              setBookingClientName(clientName);
-              setBookingInitialDate(undefined);
-              setBookingInitialMonth(undefined);
-              setBookingInitialYear(undefined);
-              navigateTo('newbooking');
+              openNewBookingFlow({ clientName });
             }}
           />
         )}
@@ -1982,11 +2443,7 @@ export const MainAppContainer: React.FC<MainAppContainerProps> = ({
             bookings={bookings}
             onOpenBooking={handleOpenBooking}
             onStartNewBooking={() => {
-              setBookingClientName(undefined);
-              setBookingInitialDate(undefined);
-              setBookingInitialMonth(undefined);
-              setBookingInitialYear(undefined);
-              navigateTo('newbooking');
+              openNewBookingFlow();
             }}
           />
         )}
@@ -2008,6 +2465,10 @@ export const MainAppContainer: React.FC<MainAppContainerProps> = ({
             clients={enrichedClients.filter((c) => c.isActive !== false)}
             packageGroups={packageGroups}
             bookings={bookings}
+            isPremium={isPremium}
+            clientCount={effectiveClientCount}
+            orderCount={effectiveOrderCount}
+            onUpgradeToPro={() => navigateTo('subscription')}
             initialDay={bookingInitialDate}
             initialMonth={bookingInitialMonth}
             initialYear={bookingInitialYear}
@@ -2017,13 +2478,16 @@ export const MainAppContainer: React.FC<MainAppContainerProps> = ({
             onQuickAddClient={handleQuickAddClient}
             onSaveBooking={handleSaveBooking}
             onGoBack={handleGoBack}
-            onStartNewClient={() => navigateTo('newclient')}
+            onStartNewClient={openNewClientFlow}
           />
         )}
 
         {currentScreen === 'newclient' && (
           <NewClientScreen
             existingClients={enrichedClients}
+            isPremium={isPremium}
+            clientCount={effectiveClientCount}
+            onUpgradeToPro={() => navigateTo('subscription')}
             onSaveClient={handleSaveClient}
             onImportContacts={handleImportContacts}
             onGoBack={handleGoBack}
@@ -2061,6 +2525,12 @@ export const MainAppContainer: React.FC<MainAppContainerProps> = ({
             artistName={artistName}
             studioLogo={studioLogo}
             bookings={bookings}
+            isPremium={isPremium}
+            galleryCount={effectiveGalleryCount}
+            onUpgradeToPro={() => navigateTo('subscription')}
+            onGalleryCountChange={(count) =>
+              setDbCounts((prev) => ({ ...prev, gallery: count }))
+            }
             onGoBack={handleGoBack}
           />
         )}
@@ -2108,7 +2578,27 @@ export const MainAppContainer: React.FC<MainAppContainerProps> = ({
         )}
 
         {currentScreen === 'subscription' && (
-          <SubscriptionScreen onPayByUpi={handlePayByUpi} onGoBack={handleGoBack} />
+          <SubscriptionScreen
+            isPremium={isPremium}
+            subscriptionTier={subscriptionTier}
+            subscriptionStartDate={subscriptionStartDate}
+            subscriptionEndDate={subscriptionEndDate}
+            pendingPayuTxn={pendingPayuTxn}
+            isInitiatingPayu={isInitiatingPayu}
+            isCheckingPayuStatus={isCheckingPayuStatus}
+            onPayWithPayu={handlePayWithPayu}
+            onVerifyPendingPayu={() => verifyPendingPayuPayment(false)}
+            onReopenPendingPayu={() => {
+              if (pendingPayuTxn?.checkoutUrl) {
+                Linking.openURL(pendingPayuTxn.checkoutUrl).catch(() => {});
+              }
+            }}
+            onDismissPendingPayu={() => {
+              setPendingPayuTxn(null);
+              AsyncStorage.removeItem('@shilpi_pending_payu_txn').catch(() => {});
+            }}
+            onGoBack={handleGoBack}
+          />
         )}
 
         {currentScreen === 'settings' && (
@@ -2120,12 +2610,13 @@ export const MainAppContainer: React.FC<MainAppContainerProps> = ({
             studioCity={studioCity}
             studioRole={studioRole}
             isPremium={isPremium}
+            subscriptionEndDate={subscriptionEndDate}
             usage={{
-              orders: bookings.length,
-              clients: enrichedClients.length,
+              orders: effectiveOrderCount,
+              clients: effectiveClientCount,
               packages: packageGroups.reduce((s, g) => s + g.items.length, 0),
               reminders: reminders.length,
-              closes: bookings.filter((b) => b.status === 'Closed').length,
+              closes: effectiveGalleryCount,
             }}
             onGoToSubscription={() => navigateTo('subscription')}
             onLogout={onLogout}
@@ -2159,6 +2650,10 @@ export const MainAppContainer: React.FC<MainAppContainerProps> = ({
           setIsDrawerOpen(false);
           if (screen === 'qr_scanner') {
             onOpenQrScanner();
+          } else if (screen === 'newclient') {
+            openNewClientFlow();
+          } else if (screen === 'newbooking') {
+            openNewBookingFlow();
           } else if (screen === 'payments' || screen === 'earnings') {
             setActiveTab('earnings');
             navigateTo('payments');

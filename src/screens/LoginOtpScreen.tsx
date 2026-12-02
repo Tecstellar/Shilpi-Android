@@ -10,10 +10,12 @@ import {
   Platform,
   ScrollView,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { ThemeColors } from '../theme/colors';
 import { useTheme } from '../theme/ThemeContext';
 import { apiClient } from '../services/apiClient';
+import { useKeyboardHeight } from '../hooks/useKeyboardHeight';
 
 interface LoginOtpScreenProps {
   phone: string;
@@ -23,6 +25,8 @@ interface LoginOtpScreenProps {
 
 export const LoginOtpScreen: React.FC<LoginOtpScreenProps> = ({ phone, onGoBack, onVerified }) => {
   const { colors } = useTheme();
+  const insets = useSafeAreaInsets();
+  const keyboardHeight = useKeyboardHeight();
   const styles = useMemo(() => createStyles(colors), [colors]);
   // Empty by default so user sees initial state before typing
   const [otp, setOtp] = useState('');
@@ -133,7 +137,10 @@ export const LoginOtpScreen: React.FC<LoginOtpScreenProps> = ({ phone, onGoBack,
       </View>
 
       <ScrollView
-        contentContainerStyle={[styles.content, { paddingBottom: 60 }]}
+        contentContainerStyle={[
+          styles.content,
+          { paddingBottom: Math.max(insets.bottom + 48, keyboardHeight + 40) },
+        ]}
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="interactive"
         automaticallyAdjustKeyboardInsets={true}

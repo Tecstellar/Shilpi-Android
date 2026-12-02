@@ -186,6 +186,7 @@ export default function App() {
                   '@shilpi_notifs',
                   '@shilpi_packages',
                   '@shilpi_setup_done',
+                  '@shilpi_pending_payu_txn',
                 ]);
               } catch (e) {
                 console.warn('Logout storage clear error:', e);

@@ -308,7 +308,7 @@ export const OrderDetailScreen: React.FC<OrderDetailScreenProps> = ({
               adjustsFontSizeToFit
               minimumFontScale={0.85}
             >
-              CLEAR DUE / RECORD PAYMENT ({fmt(balance)})
+              CLEAR DUE ({fmt(balance)})
             </Text>
           </ScalePressable>
         )}

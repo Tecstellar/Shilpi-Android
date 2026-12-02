@@ -5,6 +5,7 @@ import {
   StyleSheet,
   ScrollView,
   TouchableOpacity,
+  Pressable,
   Alert,
   Image,
   Modal,
@@ -14,6 +15,7 @@ import {
   Platform,
   ActivityIndicator,
   Switch,
+  useWindowDimensions,
 } from 'react-native';
 import Svg, { Defs, LinearGradient, Path, Rect, Stop, Circle, Line, Polyline } from 'react-native-svg';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -25,6 +27,8 @@ import { useTheme } from '../theme/ThemeContext';
 import { apiClient } from '../services/apiClient';
 import { PhotoPickerModal } from '../components/PhotoPickerModal';
 import { ShilpiEditVectorIcon } from '../components/ShilpiEditVectorIcon';
+import { FREE_PLAN_LIMITS } from '../utils/subscriptionLimits';
+import { useKeyboardHeight } from '../hooks/useKeyboardHeight';
 
 export interface SettingsUsageCounts {
   orders: number;
@@ -42,6 +46,7 @@ interface SettingsScreenProps {
   studioCity?: string;
   studioRole?: string;
   isPremium?: boolean;
+  subscriptionEndDate?: string | null;
   usage?: SettingsUsageCounts;
   onGoToSubscription: () => void;
   onLogout: () => void;
@@ -212,11 +217,9 @@ const CheckVectorIcon = ({ color = '#ffffff' }: { color?: string }) => (
 // Quotas & Default Templates
 // ---------------------------------------------------------------------------
 const LIMITS: { key: keyof SettingsUsageCounts; label: string; max: number }[] = [
-  { key: 'orders', label: 'Order creation', max: 20 },
-  { key: 'clients', label: 'Client creation', max: 20 },
-  { key: 'packages', label: 'Packages catalog', max: 5 },
-  { key: 'reminders', label: 'Automated reminders', max: 10 },
-  { key: 'closes', label: 'Photo order closures', max: 10 },
+  { key: 'orders', label: 'Order creation', max: FREE_PLAN_LIMITS.orders },
+  { key: 'clients', label: 'Client creation (Import / Manual)', max: FREE_PLAN_LIMITS.clients },
+  { key: 'closes', label: 'Photo order closes (Gallery)', max: FREE_PLAN_LIMITS.gallery },
 ];
 
 const DELETION_REASONS = [
@@ -290,6 +293,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
   studioCity = '',
   studioRole = 'Bridal Makeup Artist',
   isPremium = false,
+  subscriptionEndDate = null,
   usage = { orders: 0, clients: 0, packages: 0, reminders: 0, closes: 0 },
   onGoToSubscription,
   onLogout,
@@ -297,7 +301,12 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
   onDeleteAccount,
 }) => {
   const insets = useSafeAreaInsets();
+  const { height: windowHeight } = useWindowDimensions();
+  const keyboardHeight = useKeyboardHeight();
   const { themeName, colors, themes, setTheme } = useTheme();
+  const modalKeyboardTop = Math.max(insets.top + 12, 24);
+  const modalKeyboardBottom = keyboardHeight > 0 ? keyboardHeight + 6 : insets.bottom;
+  const modalMaxSheetHeight = Math.max(260, windowHeight - modalKeyboardTop - modalKeyboardBottom);
   const styles = useMemo(() => createStyles(colors), [colors]);
 
   // Editable Profile State
@@ -602,6 +611,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                 '@shilpi_theme_mode',
                 '@shilpi_templates',
                 '@shilpi_onboarded',
+                '@shilpi_pending_payu_txn',
               ]);
 
               setIsDeleting(false);
@@ -814,7 +824,11 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
             <View style={styles.rowMainCol}>
               <Text style={styles.rowTitle}>Subscription</Text>
               <Text style={styles.rowSubtitle} numberOfLines={1}>
-                {isPremium ? 'Shilpi Pro · Unlimited' : 'Free Tier · 20 Bookings Limit'}
+                {isPremium
+                  ? subscriptionEndDate && !Number.isNaN(new Date(subscriptionEndDate).getTime())
+                    ? `Shilpi Pro · Valid until ${new Date(subscriptionEndDate).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })}`
+                    : 'Shilpi Pro · Unlimited'
+                  : 'Free Tier · 20 Orders, 20 Clients, 10 Gallery'}
               </Text>
             </View>
             <View style={styles.planActionWrap}>
@@ -840,11 +854,11 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
               <BarChart2Icon color="#1e293b" size={17} />
             </View>
             <View style={styles.rowMainCol}>
-              <Text style={styles.rowTitle}>Active Month Quotas</Text>
+              <Text style={styles.rowTitle}>Plan Quotas &amp; Limits</Text>
               <Text style={styles.rowSubtitle} numberOfLines={1}>
                 {isPremium
-                  ? 'All 5 features unlimited · Tap to inspect'
-                  : `${usageRows.atLimitCount} of 5 limits reached · Tap to inspect`}
+                  ? 'All features unlimited · Tap to inspect'
+                  : `${usageRows.atLimitCount} of ${LIMITS.length} limits reached · Tap to inspect`}
               </Text>
             </View>
             <Text style={styles.themeToggleText}>{quotasExpanded ? 'HIDE' : 'VIEW'}</Text>
@@ -854,7 +868,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
           {/* Quotas Visible ONLY If Clicked */}
           {quotasExpanded && (
             <View style={styles.usageBlock}>
-              <Text style={styles.usageBlockKicker}>ACTIVE MONTH USAGE STATUS</Text>
+              <Text style={styles.usageBlockKicker}>FREE PLAN USAGE STATUS</Text>
               {usageRows.rows.map((u, idx) => (
                 <View key={idx} style={styles.usageMeterItem}>
                   <View style={styles.usageMeterTop}>
@@ -1063,17 +1077,21 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
       <Modal
         visible={editArtistModalOpen}
         transparent
+        statusBarTranslucent
         animationType="slide"
         onRequestClose={() => setEditArtistModalOpen(false)}
       >
-        <TouchableWithoutFeedback onPress={() => setEditArtistModalOpen(false)}>
-          <View style={styles.modalBackdrop}>
-            <KeyboardAvoidingView
-              behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-              style={{ width: '100%', alignItems: 'center' }}
-            >
-              <TouchableWithoutFeedback>
-                <View style={styles.editModalCard}>
+        <View
+          style={[
+            styles.modalBackdrop,
+            {
+              paddingTop: modalKeyboardTop,
+              paddingBottom: modalKeyboardBottom,
+            },
+          ]}
+        >
+          <Pressable style={StyleSheet.absoluteFill} onPress={() => setEditArtistModalOpen(false)} />
+          <View style={[styles.editModalCard, { maxHeight: modalMaxSheetHeight }]}>
                   <View style={styles.editModalHeader}>
                     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
                       <ShilpiEditVectorIcon color="#e8276b" size={17} />
@@ -1087,7 +1105,11 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                     </TouchableOpacity>
                   </View>
 
-                  <ScrollView style={styles.editModalScroll} showsVerticalScrollIndicator={false}>
+                  <ScrollView
+                    style={styles.editModalScroll}
+                    keyboardShouldPersistTaps="handled"
+                    showsVerticalScrollIndicator={false}
+                  >
                     {/* Avatar Picker */}
                     <View style={styles.avatarEditRow}>
                       <TouchableOpacity style={styles.avatarPickerCircle} onPress={handlePickLogo}>
@@ -1175,10 +1197,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                     </TouchableOpacity>
                   </View>
                 </View>
-              </TouchableWithoutFeedback>
-            </KeyboardAvoidingView>
-          </View>
-        </TouchableWithoutFeedback>
+        </View>
       </Modal>
 
       {/* =========================================================================
@@ -1187,17 +1206,21 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
       <Modal
         visible={editBusinessModalOpen}
         transparent
+        statusBarTranslucent
         animationType="slide"
         onRequestClose={() => setEditBusinessModalOpen(false)}
       >
-        <TouchableWithoutFeedback onPress={() => setEditBusinessModalOpen(false)}>
-          <View style={styles.modalBackdrop}>
-            <KeyboardAvoidingView
-              behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-              style={{ width: '100%', alignItems: 'center' }}
-            >
-              <TouchableWithoutFeedback>
-                <View style={styles.editModalCard}>
+        <View
+          style={[
+            styles.modalBackdrop,
+            {
+              paddingTop: modalKeyboardTop,
+              paddingBottom: modalKeyboardBottom,
+            },
+          ]}
+        >
+          <Pressable style={StyleSheet.absoluteFill} onPress={() => setEditBusinessModalOpen(false)} />
+          <View style={[styles.editModalCard, { maxHeight: modalMaxSheetHeight }]}>
                   <View style={styles.editModalHeader}>
                     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
                       <ShilpiEditVectorIcon color="#e8276b" size={17} />
@@ -1211,7 +1234,11 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                     </TouchableOpacity>
                   </View>
 
-                  <ScrollView style={styles.editModalScroll} showsVerticalScrollIndicator={false}>
+                  <ScrollView
+                    style={styles.editModalScroll}
+                    keyboardShouldPersistTaps="handled"
+                    showsVerticalScrollIndicator={false}
+                  >
                     {/* Studio Name Input */}
                     <Text style={styles.inputLabel}>STUDIO / SALON NAME</Text>
                     <TextInput
@@ -1306,10 +1333,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                     </TouchableOpacity>
                   </View>
                 </View>
-              </TouchableWithoutFeedback>
-            </KeyboardAvoidingView>
-          </View>
-        </TouchableWithoutFeedback>
+        </View>
       </Modal>
 
       {/* =========================================================================
@@ -1318,17 +1342,21 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
       <Modal
         visible={editWhatsAppModalOpen}
         transparent
+        statusBarTranslucent
         animationType="slide"
         onRequestClose={() => setEditWhatsAppModalOpen(false)}
       >
-        <TouchableWithoutFeedback onPress={() => setEditWhatsAppModalOpen(false)}>
-          <View style={styles.modalBackdrop}>
-            <KeyboardAvoidingView
-              behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-              style={{ width: '100%', alignItems: 'center' }}
-            >
-              <TouchableWithoutFeedback>
-                <View style={styles.editModalCard}>
+        <View
+          style={[
+            styles.modalBackdrop,
+            {
+              paddingTop: modalKeyboardTop,
+              paddingBottom: modalKeyboardBottom,
+            },
+          ]}
+        >
+          <Pressable style={StyleSheet.absoluteFill} onPress={() => setEditWhatsAppModalOpen(false)} />
+          <View style={[styles.editModalCard, { maxHeight: modalMaxSheetHeight }]}>
                   <View style={styles.editModalHeader}>
                     <Text style={styles.editModalTitle}>WhatsApp Settings</Text>
                     <TouchableOpacity
@@ -1339,7 +1367,11 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                     </TouchableOpacity>
                   </View>
 
-                  <ScrollView style={styles.editModalScroll} showsVerticalScrollIndicator={false}>
+                  <ScrollView
+                    style={styles.editModalScroll}
+                    keyboardShouldPersistTaps="handled"
+                    showsVerticalScrollIndicator={false}
+                  >
                     <Text style={styles.inputLabel}>WHATSAPP BUSINESS NUMBER</Text>
                     <TextInput
                       style={styles.textInputBox}
@@ -1404,10 +1436,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                     </TouchableOpacity>
                   </View>
                 </View>
-              </TouchableWithoutFeedback>
-            </KeyboardAvoidingView>
-          </View>
-        </TouchableWithoutFeedback>
+        </View>
       </Modal>
 
       {/* =========================================================================
@@ -1416,17 +1445,21 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
       <Modal
         visible={editTemplatesModalOpen}
         transparent
+        statusBarTranslucent
         animationType="slide"
         onRequestClose={() => setEditTemplatesModalOpen(false)}
       >
-        <TouchableWithoutFeedback onPress={() => setEditTemplatesModalOpen(false)}>
-          <View style={styles.modalBackdrop}>
-            <KeyboardAvoidingView
-              behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-              style={{ width: '100%', alignItems: 'center' }}
-            >
-              <TouchableWithoutFeedback>
-                <View style={styles.editModalCard}>
+        <View
+          style={[
+            styles.modalBackdrop,
+            {
+              paddingTop: modalKeyboardTop,
+              paddingBottom: modalKeyboardBottom,
+            },
+          ]}
+        >
+          <Pressable style={StyleSheet.absoluteFill} onPress={() => setEditTemplatesModalOpen(false)} />
+          <View style={[styles.editModalCard, { maxHeight: modalMaxSheetHeight }]}>
                   <View style={styles.editModalHeader}>
                     <Text style={styles.editModalTitle}>Message Templates</Text>
                     <TouchableOpacity
@@ -1437,7 +1470,11 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                     </TouchableOpacity>
                   </View>
 
-                  <ScrollView style={styles.editModalScroll} showsVerticalScrollIndicator={false}>
+                  <ScrollView
+                    style={styles.editModalScroll}
+                    keyboardShouldPersistTaps="handled"
+                    showsVerticalScrollIndicator={false}
+                  >
                     {activeEditingTemplate ? (
                       <View>
                         <TouchableOpacity
@@ -1529,10 +1566,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                     )}
                   </View>
                 </View>
-              </TouchableWithoutFeedback>
-            </KeyboardAvoidingView>
-          </View>
-        </TouchableWithoutFeedback>
+        </View>
       </Modal>
 
       {/* =========================================================================
@@ -1541,23 +1575,28 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
       <Modal
         visible={deleteModalOpen}
         transparent
+        statusBarTranslucent
         animationType="slide"
         onRequestClose={() => {
           if (!isDeleting) setDeleteModalOpen(false);
         }}
       >
-        <TouchableWithoutFeedback
-          onPress={() => {
-            if (!isDeleting) setDeleteModalOpen(false);
-          }}
+        <View
+          style={[
+            styles.modalBackdrop,
+            {
+              paddingTop: modalKeyboardTop,
+              paddingBottom: modalKeyboardBottom,
+            },
+          ]}
         >
-          <View style={styles.modalBackdrop}>
-            <KeyboardAvoidingView
-              behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-              style={{ width: '100%', alignItems: 'center' }}
-            >
-              <TouchableWithoutFeedback>
-                <View style={styles.deleteModalCard}>
+          <Pressable
+            style={StyleSheet.absoluteFill}
+            onPress={() => {
+              if (!isDeleting) setDeleteModalOpen(false);
+            }}
+          />
+          <View style={[styles.deleteModalCard, { maxHeight: modalMaxSheetHeight }]}>
                   {/* Danger Header */}
                   <View style={styles.deleteModalHeader}>
                     <View style={styles.warningIconCircle}>
@@ -1578,7 +1617,11 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                     </TouchableOpacity>
                   </View>
 
-                  <ScrollView style={styles.deleteModalScroll} showsVerticalScrollIndicator={false}>
+                  <ScrollView
+                    style={styles.deleteModalScroll}
+                    keyboardShouldPersistTaps="handled"
+                    showsVerticalScrollIndicator={false}
+                  >
                     {/* Data Loss Warning Box */}
                     <View style={styles.deleteWarningBox}>
                       <Text style={styles.deleteWarningItem}>• All wedding bookings and client orders will be permanently erased.</Text>
@@ -1676,10 +1719,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                     </TouchableOpacity>
                   </View>
                 </View>
-              </TouchableWithoutFeedback>
-            </KeyboardAvoidingView>
-          </View>
-        </TouchableWithoutFeedback>
+        </View>
       </Modal>
 
       {/* Custom Themed Studio Logo / Photo Picker Modal */}

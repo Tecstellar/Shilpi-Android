@@ -12,7 +12,9 @@ import {
   Alert,
   KeyboardAvoidingView,
   Platform,
+  useWindowDimensions,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Path, Circle } from 'react-native-svg';
 import * as ImagePicker from 'expo-image-picker';
 import * as Haptics from 'expo-haptics';
@@ -27,6 +29,7 @@ import {
   openWhatsAppDirect,
   getPaymentReminderMessage,
 } from '../utils/whatsappHelper';
+import { useKeyboardHeight } from '../hooks/useKeyboardHeight';
 
 const PhoneVectorIcon = ({ color = '#121212' }: { color?: string }) => (
   <Svg width={14} height={14} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={2}>
@@ -142,6 +145,9 @@ export const ClientDetailScreen: React.FC<ClientDetailScreenProps> = ({
 }) => {
   const { colors } = useTheme();
   const { showToast } = useToast();
+  const { height: windowHeight } = useWindowDimensions();
+  const insets = useSafeAreaInsets();
+  const keyboardHeight = useKeyboardHeight();
   const styles = useMemo(() => createStyles(colors), [colors]);
   const [menuOpen, setMenuOpen] = useState(false);
   const [editModalOpen, setEditModalOpen] = useState(false);
@@ -670,67 +676,91 @@ export const ClientDetailScreen: React.FC<ClientDetailScreenProps> = ({
       <Modal
         visible={editModalOpen}
         transparent
+        statusBarTranslucent
         animationType="slide"
         onRequestClose={() => setEditModalOpen(false)}
       >
-        <KeyboardAvoidingView
-          style={styles.editBackdrop}
-          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        <View
+          style={[
+            styles.editBackdrop,
+            {
+              paddingTop: Math.max(insets.top + 12, 20),
+              paddingBottom: keyboardHeight > 0 ? keyboardHeight + 8 : Math.max(insets.bottom + 14, 16),
+            },
+          ]}
         >
-          <View style={styles.editCard}>
-            <Text style={styles.editEyebrow}>EDIT CLIENT</Text>
-            <Text style={styles.editTitle}>Update profile</Text>
+          <View
+            style={[
+              styles.editCard,
+              {
+                maxHeight: Math.max(
+                  280,
+                  windowHeight -
+                    Math.max(insets.top + 12, 20) -
+                    (keyboardHeight > 0 ? keyboardHeight + 8 : Math.max(insets.bottom + 14, 16))
+                ),
+              },
+            ]}
+          >
+            <ScrollView
+              keyboardShouldPersistTaps="handled"
+              showsVerticalScrollIndicator={false}
+              bounces={false}
+            >
+              <Text style={styles.editEyebrow}>EDIT CLIENT</Text>
+              <Text style={styles.editTitle}>Update profile</Text>
 
-            <Text style={styles.editLabel}>FULL NAME *</Text>
-            <TextInput
-              style={styles.editInput}
-              value={editName}
-              onChangeText={setEditName}
-              placeholder="Client name"
-              placeholderTextColor="rgba(18, 18, 18, 0.38)"
-            />
+              <Text style={styles.editLabel}>FULL NAME *</Text>
+              <TextInput
+                style={styles.editInput}
+                value={editName}
+                onChangeText={setEditName}
+                placeholder="Client name"
+                placeholderTextColor="rgba(18, 18, 18, 0.38)"
+              />
 
-            <Text style={styles.editLabel}>MOBILE NUMBER *</Text>
-            <TextInput
-              style={styles.editInput}
-              value={editPhone}
-              onChangeText={(t) => setEditPhone(t.replace(/\D/g, '').slice(0, 12))}
-              keyboardType="phone-pad"
-              placeholder="10-digit mobile number"
-              placeholderTextColor="rgba(18, 18, 18, 0.38)"
-            />
+              <Text style={styles.editLabel}>MOBILE NUMBER *</Text>
+              <TextInput
+                style={styles.editInput}
+                value={editPhone}
+                onChangeText={(t) => setEditPhone(t.replace(/\D/g, '').slice(0, 12))}
+                keyboardType="phone-pad"
+                placeholder="10-digit mobile number"
+                placeholderTextColor="rgba(18, 18, 18, 0.38)"
+              />
 
-            <Text style={styles.editLabel}>NOTES</Text>
-            <TextInput
-              style={[styles.editInput, styles.editNotesInput]}
-              value={editNotes}
-              onChangeText={setEditNotes}
-              multiline
-              placeholder="Skin type, preferences, remarks..."
-              placeholderTextColor="rgba(18, 18, 18, 0.38)"
-            />
+              <Text style={styles.editLabel}>NOTES</Text>
+              <TextInput
+                style={[styles.editInput, styles.editNotesInput]}
+                value={editNotes}
+                onChangeText={setEditNotes}
+                multiline
+                placeholder="Skin type, preferences, remarks..."
+                placeholderTextColor="rgba(18, 18, 18, 0.38)"
+              />
 
-            <View style={styles.editFooterRow}>
-              <TouchableOpacity
-                style={styles.editCancelBtn}
-                onPress={() => setEditModalOpen(false)}
-                activeOpacity={0.8}
-              >
-                <Text style={styles.editCancelText}>CANCEL</Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                style={[styles.editSaveBtn, savingEdit && { opacity: 0.6 }]}
-                onPress={handleSaveEdit}
-                disabled={savingEdit}
-                activeOpacity={0.85}
-              >
-                <Text style={styles.editSaveText}>
-                  {savingEdit ? 'SAVING...' : 'SAVE CHANGES'}
-                </Text>
-              </TouchableOpacity>
-            </View>
+              <View style={styles.editFooterRow}>
+                <TouchableOpacity
+                  style={styles.editCancelBtn}
+                  onPress={() => setEditModalOpen(false)}
+                  activeOpacity={0.8}
+                >
+                  <Text style={styles.editCancelText}>CANCEL</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={[styles.editSaveBtn, savingEdit && { opacity: 0.6 }]}
+                  onPress={handleSaveEdit}
+                  disabled={savingEdit}
+                  activeOpacity={0.85}
+                >
+                  <Text style={styles.editSaveText}>
+                    {savingEdit ? 'SAVING...' : 'SAVE CHANGES'}
+                  </Text>
+                </TouchableOpacity>
+              </View>
+            </ScrollView>
           </View>
-        </KeyboardAvoidingView>
+        </View>
       </Modal>
 
       <PhotoPickerModal
