@@ -5,6 +5,7 @@ import {
   StyleSheet,
   ScrollView,
   TouchableOpacity,
+  Image,
 } from 'react-native';
 import Svg, { Path, Circle, Line } from 'react-native-svg';
 import { ThemeColors } from '../theme/colors';
@@ -54,12 +55,16 @@ const NotificationVectorIcon: React.FC<{ glyph: string; color?: string }> = ({ g
 interface NotificationsScreenProps {
   notifications: NotificationItem[];
   onNavigate: (screen: string) => void;
+  onMarkRead?: (id: string) => void;
+  onMarkAllRead?: () => void;
   onGoBack: () => void;
 }
 
 export const NotificationsScreen: React.FC<NotificationsScreenProps> = ({
   notifications,
   onNavigate,
+  onMarkRead,
+  onMarkAllRead,
   onGoBack,
 }) => {
   const { colors } = useTheme();
@@ -70,7 +75,10 @@ export const NotificationsScreen: React.FC<NotificationsScreenProps> = ({
     n6: true,
   });
 
-  const unreadCount = notifications.filter((n) => !readMap[n.id]).length;
+  const isNotificationRead = (n: NotificationItem) =>
+    n.isRead === true || (n.isRead === undefined && !!readMap[n.id]) || !!readMap[n.id];
+
+  const unreadCount = notifications.filter((n) => !isNotificationRead(n)).length;
 
   const markAllRead = () => {
     const updated: Record<string, boolean> = {};
@@ -78,11 +86,13 @@ export const NotificationsScreen: React.FC<NotificationsScreenProps> = ({
       updated[n.id] = true;
     });
     setReadMap(updated);
+    onMarkAllRead?.();
   };
 
   const handleOpen = (item: NotificationItem) => {
     setReadMap((prev) => ({ ...prev, [item.id]: true }));
-    if (item.to) {
+    onMarkRead?.(item.id);
+    if (item.to && item.to !== 'notifications') {
       onNavigate(item.to);
     }
   };
@@ -102,7 +112,7 @@ export const NotificationsScreen: React.FC<NotificationsScreenProps> = ({
       {/* 2. Notifications List */}
       <View style={styles.notificationsList}>
         {notifications.map((n) => {
-          const isRead = !!readMap[n.id];
+          const isRead = isNotificationRead(n);
           return (
             <TouchableOpacity
               key={n.id}
@@ -120,6 +130,13 @@ export const NotificationsScreen: React.FC<NotificationsScreenProps> = ({
               <View style={styles.textContainer}>
                 <Text style={styles.titleText}>{n.title}</Text>
                 <Text style={styles.bodyText}>{n.body}</Text>
+                {n.imageUrl ? (
+                  <Image
+                    source={{ uri: n.imageUrl }}
+                    style={{ width: '100%', height: 132, borderRadius: 12, marginTop: 8, backgroundColor: '#f1f5f9' }}
+                    resizeMode="cover"
+                  />
+                ) : null}
                 <Text style={styles.timeText}>{n.time}</Text>
               </View>
 

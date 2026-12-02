@@ -29,6 +29,7 @@ import { PhotoPickerModal } from '../components/PhotoPickerModal';
 import { ShilpiEditVectorIcon } from '../components/ShilpiEditVectorIcon';
 import { FREE_PLAN_LIMITS } from '../utils/subscriptionLimits';
 import { useKeyboardHeight } from '../hooks/useKeyboardHeight';
+import { SupportDeskModal } from '../components/SupportDeskModal';
 
 export interface SettingsUsageCounts {
   orders: number;
@@ -213,6 +214,13 @@ const CheckVectorIcon = ({ color = '#ffffff' }: { color?: string }) => (
   </Svg>
 );
 
+const HeadphonesIcon = ({ color = '#e12d6c', size = 17 }: { color?: string; size?: number }) => (
+  <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
+    <Path d="M3 18v-6a9 9 0 0 1 18 0v6" />
+    <Path d="M21 19a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3zM3 19a2 2 0 0 0 2 2h1a2 2 0 0 0 2-2v-3a2 2 0 0 0-2-2H3z" />
+  </Svg>
+);
+
 // ---------------------------------------------------------------------------
 // Quotas & Default Templates
 // ---------------------------------------------------------------------------
@@ -387,6 +395,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
   const [editBusinessModalOpen, setEditBusinessModalOpen] = useState(false);
   const [editWhatsAppModalOpen, setEditWhatsAppModalOpen] = useState(false);
   const [editTemplatesModalOpen, setEditTemplatesModalOpen] = useState(false);
+  const [supportDeskOpen, setSupportDeskOpen] = useState(false);
   const [isSavingProfile, setIsSavingProfile] = useState(false);
 
   // Delete Account Modal State
@@ -957,6 +966,27 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
               })}
             </View>
           )}
+
+          {/* Support Desk Row */}
+          <TouchableOpacity
+            style={styles.groupRow}
+            onPress={() => {
+              try {
+                Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+              } catch {}
+              setSupportDeskOpen(true);
+            }}
+            activeOpacity={0.7}
+          >
+            <View style={[styles.iconPill, { backgroundColor: '#ffeef4' }]}>
+              <HeadphonesIcon color={colors.accent} size={17} />
+            </View>
+            <View style={styles.rowMainCol}>
+              <Text style={styles.rowTitle}>Support Desk</Text>
+              <Text style={styles.rowSubtitle}>Report an issue &amp; view support replies</Text>
+            </View>
+            <ChevronRightIcon />
+          </TouchableOpacity>
 
           {/* Edit WhatsApp Message Templates Row */}
           <TouchableOpacity
@@ -1732,6 +1762,13 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
         onSelectCamera={handlePickLogoCamera}
         onSelectGallery={handlePickLogoGallery}
         onRemovePhoto={handleRemoveLogo}
+      />
+
+      <SupportDeskModal
+        visible={supportDeskOpen}
+        merchantName={curArtistName || curStudioName}
+        merchantPhone={curStudioPhone}
+        onClose={() => setSupportDeskOpen(false)}
       />
     </ScrollView>
   );

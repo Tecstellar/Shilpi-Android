@@ -87,6 +87,11 @@ export interface NotificationItem {
   body: string;
   time: string;
   to: string;
+  isRead?: boolean;
+  imageUrl?: string | null;
+  sourceType?: string;
+  ticketId?: string | null;
+  createdAt?: string;
 }
 
 export interface PlanItem {

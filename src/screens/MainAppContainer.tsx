@@ -9,6 +9,8 @@ import {
   requestNotificationPermissions,
   scheduleReminderNotification,
   cancelReminderNotification,
+  registerDevicePushToken,
+  presentImmediatePushBanner,
 } from '../services/notificationService';
 import {
   INITIAL_PKG_GROUPS,
@@ -28,6 +30,8 @@ import { BottomTabBar, TabType } from '../components/BottomTabBar';
 import { DrawerMenu } from '../components/DrawerMenu';
 import { ActionBottomSheet, ActionSheetData } from '../components/ActionBottomSheet';
 import { ExitConfirmModal } from '../components/ExitConfirmModal';
+import { InAppPopupModal, ActiveInAppPopup } from '../components/InAppPopupModal';
+import { SupportReplyPopupModal, SupportReplyPopupItem } from '../components/SupportReplyPopupModal';
 import {
   openWhatsAppDirect,
   getBookingConfirmationMessage,
@@ -181,6 +185,12 @@ export const MainAppContainer: React.FC<MainAppContainerProps> = ({
   const [isCheckingPayuStatus, setIsCheckingPayuStatus] = useState(false);
   const pendingPayuTxnRef = useRef(pendingPayuTxn);
   const payuCheckLockRef = useRef(false);
+  const [activePopupsQueue, setActivePopupsQueue] = useState<ActiveInAppPopup[]>([]);
+  const [pendingSupportReplies, setPendingSupportReplies] = useState<SupportReplyPopupItem[]>([]);
+  const dismissedPopupIdsRef = useRef<Set<string>>(new Set());
+  const ackedSupportReplyIdsRef = useRef<Set<string>>(new Set());
+  const seenServerNotifIdsRef = useRef<Set<string>>(new Set());
+  const initialNotifSyncDoneRef = useRef(false);
   const [dbCounts, setDbCounts] = useState<{ clients: number; orders: number; gallery: number }>({
     clients: 0,
     orders: 0,
@@ -259,8 +269,10 @@ export const MainAppContainer: React.FC<MainAppContainerProps> = ({
           setPackageGroups(JSON.parse(storedPackages));
         }
 
-        // Request device notification permissions for outside-app reminders
-        requestNotificationPermissions().catch(() => {});
+        // Request device notification permissions & register Expo/FCM push token
+        registerDevicePushToken(async (token, deviceOs) => {
+          await apiClient.post('/engagement/push-token', { token, deviceOs });
+        }).catch(() => {});
 
         // Hydrate live studio identity from backend (/auth/me)
         try {
@@ -489,7 +501,7 @@ export const MainAppContainer: React.FC<MainAppContainerProps> = ({
         const syncLiveBackendData = async (silent: boolean = false) => {
           try {
             const activeShopId = resolvedShopId || beauticianId;
-            const [packagesRes, clientsRes, bookingsRes, overviewRes, expensesRes, remindersRes, limitsRes, galleryRes] = await Promise.all([
+            const [packagesRes, clientsRes, bookingsRes, overviewRes, expensesRes, remindersRes, limitsRes, galleryRes, notifsRes, popupsRes] = await Promise.all([
               apiClient.get('/packages').catch(() => null),
               apiClient.get('/clients').catch(() => null),
               apiClient.get('/bookings?limit=100').catch(() => null),
@@ -498,6 +510,8 @@ export const MainAppContainer: React.FC<MainAppContainerProps> = ({
               apiClient.get('/reminders').catch(() => null),
               apiClient.get('/subscriptions/limits').catch(() => null),
               apiClient.get('/gallery').catch(() => null),
+              apiClient.get('/notifications').catch(() => null),
+              apiClient.get('/engagement/popups/active').catch(() => null),
             ]);
 
             if (limitsRes?.data?.success && limitsRes.data?.data) {
@@ -702,6 +716,88 @@ export const MainAppContainer: React.FC<MainAppContainerProps> = ({
               await syncMonthEndNotifications(activeShopId, dbBookings, loadedNotifs);
             } else {
               await syncMonthEndNotifications(activeShopId, loadedBookingsSnapshot, loadedNotifs);
+            }
+
+            // Sync Server Notifications (Push Broadcasts + Support Desk Replies)
+            if (notifsRes?.data?.success && notifsRes.data?.data) {
+              const serverList = Array.isArray(notifsRes.data.data.notifications)
+                ? notifsRes.data.data.notifications
+                : [];
+              const mappedServerNotifs: NotificationItem[] = serverList.map((sn: any) => {
+                const glyph =
+                  sn.type === 'support_reply'
+                    ? 'star'
+                    : sn.type === 'broadcast'
+                    ? '!'
+                    : sn.type === 'subscription_alert'
+                    ? 'star'
+                    : '＋';
+                const targetScreen =
+                  sn.type === 'subscription_alert'
+                    ? 'subscription'
+                    : sn.actionUrl && !String(sn.actionUrl).startsWith('support:')
+                    ? String(sn.actionUrl)
+                    : 'notifications';
+                const createdIso = sn.createdAt || new Date().toISOString();
+                const dtLabel = new Date(createdIso).toLocaleDateString('en-GB', {
+                  day: '2-digit',
+                  month: 'short',
+                });
+
+                if (
+                  initialNotifSyncDoneRef.current &&
+                  !seenServerNotifIdsRef.current.has(sn.id) &&
+                  !sn.isRead &&
+                  (sn.type === 'broadcast' || sn.type === 'support_reply')
+                ) {
+                  void presentImmediatePushBanner({
+                    title: sn.title || 'Shilpi',
+                    body: sn.message || '',
+                    data: { notificationId: sn.id, type: sn.type },
+                  });
+                }
+                seenServerNotifIdsRef.current.add(sn.id);
+
+                return {
+                  id: sn.id,
+                  glyph,
+                  title: sn.title || 'Notification',
+                  body: sn.message || '',
+                  time: dtLabel,
+                  to: targetScreen,
+                  isRead: Boolean(sn.isRead),
+                  imageUrl: sn.imageUrl || null,
+                  sourceType: sn.type,
+                  createdAt: createdIso,
+                };
+              });
+              initialNotifSyncDoneRef.current = true;
+
+              setNotifications((prev) => {
+                const serverIds = new Set(mappedServerNotifs.map((n) => n.id));
+                const localOnly = prev.filter((p) => !serverIds.has(p.id) && p.sourceType === undefined);
+                const merged = [...mappedServerNotifs, ...localOnly].slice(0, 80);
+                if (activeShopId) {
+                  AsyncStorage.setItem(`@shilpi_notifs_${activeShopId}`, JSON.stringify(merged)).catch(() => {});
+                }
+                return merged;
+              });
+
+              const pendingReplies = Array.isArray(notifsRes.data.data.pendingSupportReplies)
+                ? notifsRes.data.data.pendingSupportReplies
+                : [];
+              const filteredReplies = pendingReplies.filter(
+                (r: any) => r?.id && r?.adminReply && !ackedSupportReplyIdsRef.current.has(r.id)
+              );
+              setPendingSupportReplies(filteredReplies);
+            }
+
+            // Sync Targeted In-App Pop-ups & Sliders
+            if (popupsRes?.data?.success && Array.isArray(popupsRes.data.data)) {
+              const nextPopups = popupsRes.data.data.filter(
+                (p: any) => p?.id && !dismissedPopupIdsRef.current.has(p.id)
+              );
+              setActivePopupsQueue(nextPopups);
             }
           } catch (apiErr: any) {
             if (apiErr?.status === 401) {
@@ -2585,6 +2681,16 @@ export const MainAppContainer: React.FC<MainAppContainerProps> = ({
           <NotificationsScreen
             notifications={notifications}
             onNavigate={(screen) => navigateTo(screen)}
+            onMarkRead={(id) => {
+              setNotifications((prev) =>
+                prev.map((n) => (n.id === id ? { ...n, isRead: true } : n))
+              );
+              apiClient.patch('/notifications/read', { ids: [id] }).catch(() => {});
+            }}
+            onMarkAllRead={() => {
+              setNotifications((prev) => prev.map((n) => ({ ...n, isRead: true })));
+              apiClient.patch('/notifications/read', { all: true }).catch(() => {});
+            }}
             onGoBack={handleGoBack}
           />
         )}
@@ -2716,9 +2822,59 @@ export const MainAppContainer: React.FC<MainAppContainerProps> = ({
         logoUri={studioLogo}
         monthBookingsCount={sidebarMonthBookingsCount}
         toCollectAmount={sidebarToCollectAmount}
-        unreadNotificationsCount={notifications.length}
+        unreadNotificationsCount={notifications.filter((n) => !n.isRead).length}
         todayBookingsCount={sidebarTodayBookingsCount}
         isPremium={isPremium}
+      />
+
+      {/* Support Desk Reply Pop-up (auto pops up when admin replies) */}
+      <SupportReplyPopupModal
+        replyItem={pendingSupportReplies[0] || null}
+        onAcknowledge={(ticketId, openNotifications) => {
+          ackedSupportReplyIdsRef.current.add(ticketId);
+          setPendingSupportReplies((prev) => prev.filter((item) => item.id !== ticketId));
+          apiClient.post(`/support/tickets/${encodeURIComponent(ticketId)}/ack-popup`, {}).catch(() => {});
+          if (openNotifications) {
+            navigateTo('notifications');
+          }
+        }}
+      />
+
+      {/* Targeted In-App Pop-up / Banner Slider */}
+      <InAppPopupModal
+        popup={pendingSupportReplies.length === 0 ? activePopupsQueue[0] || null : null}
+        onDismiss={(popup) => {
+          dismissedPopupIdsRef.current.add(popup.id);
+          setActivePopupsQueue((prev) => prev.filter((p) => p.id !== popup.id));
+          apiClient.post(`/engagement/popups/${encodeURIComponent(popup.id)}/ack`, { actionTaken: 'dismissed' }).catch(() => {});
+        }}
+        onAction={(popup) => {
+          dismissedPopupIdsRef.current.add(popup.id);
+          setActivePopupsQueue((prev) => prev.filter((p) => p.id !== popup.id));
+          apiClient.post(`/engagement/popups/${encodeURIComponent(popup.id)}/ack`, { actionTaken: 'clicked' }).catch(() => {});
+          const target = String(popup.appRoute || 'home').toLowerCase();
+          if (target === 'orders' || target === 'bookings') {
+            setActiveTab('orders');
+            navigateTo('orders');
+          } else if (target === 'clients') {
+            setActiveTab('clients');
+            navigateTo('clients');
+          } else if (target === 'payments' || target === 'earnings') {
+            setActiveTab('earnings');
+            navigateTo('payments');
+          } else if (
+            target === 'gallery' ||
+            target === 'reports' ||
+            target === 'subscription' ||
+            target === 'settings' ||
+            target === 'notifications'
+          ) {
+            navigateTo(target);
+          } else {
+            setActiveTab('home');
+            navigateTo('home');
+          }
+        }}
       />
 
       {/* 5. Custom Themed Exit Confirmation Modal */}

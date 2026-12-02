@@ -1,4 +1,5 @@
 import * as Notifications from 'expo-notifications';
+import Constants from 'expo-constants';
 import { Platform } from 'react-native';
 
 // Configure how notifications appear when app is running (foreground & background)
@@ -118,4 +119,52 @@ export async function cancelReminderNotification(identifier: string): Promise<vo
   } catch (err) {
     console.warn('Failed to cancel notification:', err);
   }
+}
+
+export async function registerDevicePushToken(
+  postToken: (token: string, deviceOs: string) => Promise<void>
+): Promise<void> {
+  try {
+    const hasPerm = await requestNotificationPermissions();
+    if (!hasPerm) return;
+
+    const projectId =
+      (Constants.expoConfig as any)?.extra?.eas?.projectId ||
+      (Constants as any)?.easConfig?.projectId;
+
+    let tokenValue: string | null = null;
+    if (projectId) {
+      const expoRes = await Notifications.getExpoPushTokenAsync({ projectId }).catch(() => null);
+      if (expoRes?.data) tokenValue = expoRes.data;
+    }
+    if (!tokenValue) {
+      const deviceRes = await Notifications.getDevicePushTokenAsync().catch(() => null);
+      if (deviceRes?.data) tokenValue = String(deviceRes.data);
+    }
+
+    if (tokenValue) {
+      await postToken(tokenValue, Platform.OS).catch(() => {});
+    }
+  } catch {
+    // Non-fatal in simulators or restricted environments
+  }
+}
+
+export async function presentImmediatePushBanner(params: {
+  title: string;
+  body: string;
+  data?: Record<string, any>;
+}): Promise<void> {
+  try {
+    await Notifications.scheduleNotificationAsync({
+      content: {
+        title: params.title,
+        body: params.body,
+        data: params.data || {},
+        sound: 'default',
+        priority: Notifications.AndroidNotificationPriority.MAX,
+      },
+      trigger: null,
+    });
+  } catch {}
 }
